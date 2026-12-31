@@ -1,0 +1,21 @@
+name: Test real published auto-update
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/test-published-update.yml'
+      - 'Release-Tools/Test-PublishedUpdate.ps1'
+permissions:
+  contents: read
+jobs:
+  published-update:
+    runs-on: windows-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download first official release and exercise genuine auto-update
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .\Release-Tools\Test-PublishedUpdate.ps1 -From v0.3.0 -To v0.3.3
