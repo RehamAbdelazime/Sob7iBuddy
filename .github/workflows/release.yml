@@ -1,0 +1,34 @@
+name: Signed Windows release
+on:
+  push:
+    tags:
+      - 'v*'
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test gravity
+        shell: cmd
+        run: Test-Physics.cmd
+      - name: Test update manifest authentication
+        shell: cmd
+        run: Test-Updates.cmd
+      - name: Build and sign portable executable
+        shell: powershell
+        env:
+          SOB7I_SIGNING_KEY_XML: ${{ secrets.SOB7I_SIGNING_KEY_XML }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:SOB7I_SIGNING_KEY_XML)) { throw 'Configure SOB7I_SIGNING_KEY_XML first.' }
+          .\Release-Tools\Build-SignedRelease.ps1 -Repository $env:GITHUB_REPOSITORY -ExpectedTag $env:GITHUB_REF_NAME
+      - name: Publish release and update assets
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $dir = Join-Path 'dist' $tag
+          gh release create $tag --verify-tag --title "Sob7i Buddy $tag" --generate-notes "$dir\Sob7iBuddy.exe" "$dir\Sob7iBuddy-Portable.zip" "$dir\update-manifest.txt" "$dir\update-manifest.sig"
+          if ($LASTEXITCODE -ne 0) { throw 'Release upload failed.' }

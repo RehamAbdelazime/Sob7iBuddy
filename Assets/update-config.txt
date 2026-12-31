@@ -1,0 +1,2 @@
+repository=RehamAbdelazime/Sob7iBuddy
+publicKey=

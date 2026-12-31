@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk.WindowsDesktop">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>Sob7iBuddy</AssemblyName>
+    <RootNamespace>Sob7iBuddy</RootNamespace>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <ApplicationIcon>Assets\sob7i.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <StartupObject>Sob7iBuddy.Program</StartupObject>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="tests\**\*.cs" />
+    <EmbeddedResource Include="Assets\idle.png" LogicalName="Sob7iBuddy.Assets.idle.png" />
+    <EmbeddedResource Include="Assets\poses.png" LogicalName="Sob7iBuddy.Assets.poses.png" />
+    <EmbeddedResource Include="Assets\fall.png" LogicalName="Sob7iBuddy.Assets.fall.png" />
+    <EmbeddedResource Include="Assets\celebrate.png" LogicalName="Sob7iBuddy.Assets.celebrate.png" />
+    <EmbeddedResource Include="Assets\sob7i.ico" LogicalName="Sob7iBuddy.Assets.sob7i.ico" />
+    <EmbeddedResource Include="Assets\update-config.txt" LogicalName="Sob7iBuddy.Assets.update-config.txt" />
+  </ItemGroup>
+</Project>

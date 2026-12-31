@@ -1,0 +1,26 @@
+name: Windows build and tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test gravity
+        shell: cmd
+        run: Test-Physics.cmd
+      - name: Test update signature validation
+        shell: cmd
+        run: Test-Updates.cmd
+      - name: Build standalone development executable
+        shell: cmd
+        run: Build-Portable.cmd
+      - name: Upload portable developer build
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sob7iBuddy-dev-portable
+          path: dist/Portable/Sob7iBuddy.exe

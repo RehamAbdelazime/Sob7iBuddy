@@ -1,0 +1,358 @@
+using System;
+using System.Diagnostics;
+using System.Reflection;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Threading;
+using Drawing = System.Drawing;
+using Forms = System.Windows.Forms;
+
+namespace Sob7iBuddy
+{
+    internal sealed class BuddyController : IDisposable
+    {
+        private readonly Application app;
+        private readonly BuddySettings settings;
+        private readonly BuddyWindow buddy;
+        private readonly UpdateService updater;
+        private readonly Forms.ToolStripMenuItem autoUpdateItem, checkUpdateItem, installUpdateItem;
+        private bool updateRunning, updateReady;
+        private double nextUpdateCheck = 3;
+        private readonly Forms.NotifyIcon tray;
+        private readonly Forms.ContextMenuStrip menu;
+        private readonly Drawing.Icon icon;
+        private readonly DispatcherTimer timer;
+        private readonly Stopwatch clock = Stopwatch.StartNew();
+        private readonly Random random = new Random();
+        private readonly DropPhysics drop = new DropPhysics();
+        private static readonly TimeSpan NormalTick = TimeSpan.FromMilliseconds(50);
+        private static readonly TimeSpan FallingTick = TimeSpan.FromMilliseconds(16);
+        private readonly Forms.ToolStripMenuItem visibilityItem, walkItem, topItem, fullscreenItem, pauseItem;
+        private readonly Forms.ToolStripMenuItem[] sizeItems = new Forms.ToolStripMenuItem[4];
+        private readonly int[] sizes = { 100, 150, 200, 250 };
+
+        private bool disposed, hidden, fullscreenHidden, paused, walking;
+        private Pose? manualPose, reaction;
+        private double reactionStart, reactionEnd, walkEnd, nextWalk, lastFrame, nextFullscreenCheck, lastTap;
+        private int tapCount, direction = 1;
+
+        public BuddyController(Application application, BuddySettings options, UpdateService updateService)
+        {
+            app = application;
+            settings = options;
+            updater = updateService;
+            buddy = new BuddyWindow(new SpriteLibrary(), settings);
+            app.MainWindow = buddy;
+            buddy.DragStarted += delegate
+            {
+                drop.Cancel();
+                walking = false;
+                reaction = null;
+                manualPose = null;
+            };
+            buddy.DragEnded += BeginDrop;
+            buddy.Tapped += React;
+            buddy.MenuRequested += ShowMenu;
+
+            using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Sob7iBuddy.Assets.sob7i.ico"))
+            {
+                if (stream == null) throw new InvalidOperationException("Tray icon missing.");
+                using (var loaded = new Drawing.Icon(stream)) icon = (Drawing.Icon)loaded.Clone();
+            }
+            menu = new Forms.ContextMenuStrip();
+            menu.Items.Add(new Forms.ToolStripMenuItem("Sob7i Buddy") { Enabled = false });
+            menu.Items.Add(new Forms.ToolStripSeparator());
+            visibilityItem = Item("Hide Sob7i", ToggleVisibility);
+            pauseItem = Item("Pause animation", delegate { paused = !paused; walking = false; ScheduleWalk(); });
+            walkItem = Item("Auto walk", delegate { settings.AutoWalk = !settings.AutoWalk; walking = false; ScheduleWalk(); Save(); });
+            topItem = Item("Always on top", delegate { settings.Topmost = !settings.Topmost; buddy.Topmost = settings.Topmost; Save(); });
+            fullscreenItem = Item("Hide in fullscreen games", delegate { settings.HideInFullscreen = !settings.HideInFullscreen; fullscreenHidden = false; nextFullscreenCheck = 0; UpdateVisibility(); Save(); });
+            var sizeMenu = new Forms.ToolStripMenuItem("Size");
+            for (int i = 0; i < sizes.Length; i++)
+            {
+                int size = sizes[i];
+                var item = new Forms.ToolStripMenuItem(size + " px");
+                item.Click += delegate
+                {
+                    drop.Cancel();
+                    settings.Height = size;
+                    buddy.SetSize(size);
+                    buddy.DockToFloor();
+                    Save();
+                };
+                sizeItems[i] = item;
+                sizeMenu.DropDownItems.Add(item);
+            }
+            menu.Items.Add(sizeMenu);
+            var mode = new Forms.ToolStripMenuItem("Mood / action");
+            AddAction(mode, "Automatic", null);
+            AddAction(mode, "Gaming", Pose.Gaming);
+            AddAction(mode, "Sleep", Pose.Sleep);
+            AddAction(mode, "Angry", Pose.Angry);
+            AddAction(mode, "Celebrate", Pose.Celebrate);
+            menu.Items.Add(mode);
+            Item("Reset position", delegate { drop.Cancel(); hidden = false; walking = false; buddy.ResetPosition(); ScheduleWalk(); UpdateVisibility(); });
+            menu.Items.Add(new Forms.ToolStripSeparator());
+            autoUpdateItem = Item("Automatic updates", delegate
+            {
+                settings.AutoUpdate = !settings.AutoUpdate;
+                nextUpdateCheck = Now;
+                Save();
+            });
+            checkUpdateItem = Item("Check for updates", delegate { CheckUpdates(true); });
+            installUpdateItem = Item("Install update and restart", InstallNow);
+            installUpdateItem.Enabled = false;
+            menu.Items.Add(new Forms.ToolStripMenuItem("Version " + updater.CurrentVersion) { Enabled = false });
+            Item("Exit", Exit);
+            menu.Opening += delegate { RefreshMenu(); };
+            tray = new Forms.NotifyIcon
+            {
+                Text = "Sob7i Buddy",
+                Icon = icon,
+                ContextMenuStrip = menu,
+                Visible = true
+            };
+            tray.MouseDoubleClick += delegate(object s, Forms.MouseEventArgs e)
+            {
+                if (e.Button == Forms.MouseButtons.Left) ToggleVisibility();
+            };
+            buddy.Show();
+            buddy.ResetPosition();
+            ScheduleWalk();
+            timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = NormalTick };
+            timer.Tick += Tick;
+            timer.Start();
+        }
+
+        private Forms.ToolStripMenuItem Item(string text, Action callback)
+        {
+            var item = new Forms.ToolStripMenuItem(text);
+            item.Click += delegate { callback(); RefreshMenu(); };
+            menu.Items.Add(item);
+            return item;
+        }
+
+        private void AddAction(Forms.ToolStripMenuItem parent, string label, Pose? pose)
+        {
+            var item = new Forms.ToolStripMenuItem(label);
+            item.Click += delegate
+            {
+                walking = false; paused = false; reaction = null; manualPose = pose;
+                if (pose == Pose.Celebrate || pose == Pose.Angry) { manualPose = null; SetReaction(pose.Value, 3); }
+                ScheduleWalk();
+            };
+            parent.DropDownItems.Add(item);
+        }
+
+        private void RefreshMenu()
+        {
+            visibilityItem.Text = hidden ? "Show Sob7i" : "Hide Sob7i";
+            pauseItem.Text = paused ? "Resume animation" : "Pause animation";
+            pauseItem.Checked = paused;
+            walkItem.Checked = settings.AutoWalk;
+            topItem.Checked = settings.Topmost;
+            fullscreenItem.Checked = settings.HideInFullscreen;
+            autoUpdateItem.Checked = settings.AutoUpdate;
+            checkUpdateItem.Enabled = !updateRunning;
+            checkUpdateItem.Text = updateRunning ? "Checking for updates..." : "Check for updates";
+            installUpdateItem.Enabled = updateReady && !updateRunning;
+            for (int i = 0; i < sizes.Length; i++) sizeItems[i].Checked = sizes[i] == settings.Height;
+        }
+
+        private void CheckUpdates(bool manual)
+        {
+            if (!updater.Configured)
+            {
+                if (manual) Notify("Updates", "This development build has no release signing key. Use the signed GitHub release for automatic updates.");
+                return;
+            }
+            if (updateRunning) return;
+            updateRunning = true;
+            nextUpdateCheck = Now + 6 * 60 * 60;
+            RefreshMenu();
+            Task.Factory.StartNew(() => updater.CheckAndStage()).ContinueWith(task =>
+            {
+                if (app.Dispatcher.HasShutdownStarted) return;
+                try
+                {
+                    app.Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        if (disposed) return;
+                        updateRunning = false;
+                        if (task.IsFaulted)
+                        {
+                            PortablePaths.Log(PortablePaths.Root, "Update check failed: " + task.Exception.GetBaseException().Message);
+                            if (manual) Notify("Updates", "Could not check for a signed update. Try again later.");
+                        }
+                        else if (task.Result != null)
+                        {
+                            bool newlyReady = !updateReady;
+                            updateReady = true;
+                            if (newlyReady || manual) Notify("Update ready", "Version " + task.Result.Version.ToString(3)
+                                + " downloaded and verified. Install on exit or choose Install update and restart.");
+                        }
+                        else if (manual) Notify("Updates", "Sob7i Buddy is up to date.");
+                        RefreshMenu();
+                    }));
+                }
+                catch (InvalidOperationException) { }
+            });
+        }
+
+        private void Notify(string title, string message)
+        {
+            if (!disposed) tray.ShowBalloonTip(4000, title, message, Forms.ToolTipIcon.Info);
+        }
+
+        private void InstallNow()
+        {
+            if (!updateReady || updateRunning) return;
+            Save();
+            if (updater.LaunchInstaller(true)) Shutdown();
+            else Notify("Update", "Could not start the update. Keep the portable folder writable and try again.");
+        }
+
+        private double Now { get { return clock.Elapsed.TotalSeconds; } }
+        private void Save() { settings.Save(); }
+        private void ShowMenu() { RefreshMenu(); menu.Show(Forms.Cursor.Position); }
+        private void ScheduleWalk() { nextWalk = Now + random.Next(9, 22); }
+
+        private void BeginDrop()
+        {
+            walking = false;
+            reaction = null;
+            manualPose = null;
+            drop.Begin(buddy.Top, buddy.FloorTop);
+            buddy.Top = drop.Top;
+            lastFrame = Now;
+            if (!drop.Active) buddy.DockToFloor();
+            buddy.Display(drop.Active ? Pose.Fall : Pose.Idle, lastFrame, direction);
+            if (timer != null) timer.Interval = drop.Active ? FallingTick : NormalTick;
+            ScheduleWalk();
+        }
+        private void SetReaction(Pose pose, double duration) { reaction = pose; reactionStart = Now; reactionEnd = reactionStart + duration; walking = false; }
+        private void React()
+        {
+            double now = Now;
+            tapCount = now - lastTap < 1.0 ? tapCount + 1 : 1;
+            lastTap = now;
+            manualPose = null; paused = false;
+            SetReaction(tapCount >= 3 ? Pose.Angry : Pose.Celebrate, tapCount >= 3 ? 3 : 1.4);
+            ScheduleWalk();
+        }
+
+        private void ToggleVisibility()
+        {
+            hidden = !hidden;
+            if (!hidden) buddy.ClampToCurrentScreen();
+            UpdateVisibility();
+            RefreshMenu();
+        }
+
+        private void UpdateVisibility()
+        {
+            bool visible = !hidden && !fullscreenHidden;
+            if (visible && !buddy.IsVisible) { buddy.Show(); buddy.DockToFloor(); ScheduleWalk(); }
+            else if (!visible && buddy.IsVisible)
+            {
+                walking = false;
+                buddy.Hide();
+                drop.Cancel();
+                if (timer != null) timer.Interval = NormalTick;
+            }
+        }
+
+        private void Tick(object sender, EventArgs e)
+        {
+            double now = Now, dt = Math.Min(0.12, Math.Max(0, now - lastFrame));
+            lastFrame = now;
+            if (settings.AutoUpdate && updater.Configured && !updateRunning && now >= nextUpdateCheck)
+                CheckUpdates(false);
+            if (now >= nextFullscreenCheck)
+            {
+                nextFullscreenCheck = now + 0.75;
+                bool suppress = settings.HideInFullscreen && !buddy.IsDragging && Native.ForegroundIsFullscreen(buddy.Handle);
+                if (suppress != fullscreenHidden) { fullscreenHidden = suppress; UpdateVisibility(); }
+            }
+            if (!buddy.IsVisible) return;
+            TimeSpan interval = drop.Active ? FallingTick : NormalTick;
+            if (timer.Interval != interval) timer.Interval = interval;
+            Pose pose = Pose.Idle;
+            // Dragging and gravity take precedence over moods and animation pause.
+            if (buddy.IsDragging) pose = Pose.Drag;
+            else if (buddy.IsPressed) { walking = false; pose = drop.Active ? Pose.Fall : (reaction ?? Pose.Idle); }
+            else if (drop.Active)
+            {
+                drop.Step(dt, buddy.FloorTop);
+                buddy.Top = drop.Top;
+                pose = drop.Active ? Pose.Fall : Pose.Idle;
+                if (!drop.Active)
+                {
+                    buddy.DockToFloor();
+                    timer.Interval = NormalTick;
+                    ScheduleWalk();
+                }
+            }
+            else if (paused) pose = manualPose ?? Pose.Idle;
+            else if (reaction.HasValue && now < reactionEnd) pose = reaction.Value;
+            else if (manualPose.HasValue) { reaction = null; pose = manualPose.Value; }
+            else if (Native.SystemIdle.TotalSeconds >= 75) { walking = false; pose = Pose.Sleep; }
+            else
+            {
+                reaction = null;
+                if (walking && (!settings.AutoWalk || now >= walkEnd)) { walking = false; ScheduleWalk(); }
+                if (!walking && settings.AutoWalk && now >= nextWalk)
+                {
+                    walking = true; walkEnd = now + random.Next(2, 6);
+                    direction = random.Next(2) == 0 ? -1 : 1;
+                }
+                if (walking)
+                {
+                    Rect area = buddy.AreaAtCurrentPosition();
+                    double maxLeft = Math.Max(area.Left, area.Right - buddy.Width);
+                    double next = buddy.Left + direction * 48 * dt;
+                    if (next <= area.Left || next >= maxLeft)
+                    {
+                        direction *= -1;
+                        next = Math.Max(area.Left, Math.Min(next, maxLeft));
+                    }
+                    buddy.Left = next;
+                    pose = ((int)(now * 5) % 2 == 0) ? Pose.WalkA : Pose.WalkB;
+                }
+            }
+            // Keep feet docked even if Windows moves/resizes the taskbar.
+            // Do not snap while held or in flight.
+            if (!buddy.IsPressed && !drop.Active)
+            {
+                double floor = buddy.FloorTop;
+                if (Math.Abs(buddy.Top - floor) > 0.5) buddy.DockToFloor();
+            }
+            double phase = paused && !buddy.IsDragging && !drop.Active
+                ? 0 : (pose == Pose.Celebrate ? Math.Max(0, now - reactionStart) : now);
+            buddy.Display(pose, phase, direction);
+        }
+
+        private void Exit()
+        {
+            Save();
+            if (settings.AutoUpdate && !updateRunning) updater.LaunchInstaller(false);
+            Shutdown();
+        }
+
+        private void Shutdown()
+        {
+            timer.Stop();
+            tray.Visible = false;
+            buddy.Close();
+            app.Shutdown();
+        }
+
+        public void Dispose()
+        {
+            if (disposed) return;
+            disposed = true;
+            timer.Stop();
+            tray.Visible = false; tray.Dispose(); menu.Dispose(); icon.Dispose();
+        }
+    }
+}

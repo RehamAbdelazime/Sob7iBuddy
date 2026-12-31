@@ -1,0 +1,10 @@
+/Sob7iBuddy.exe
+/dist/
+/bin/
+/obj/
+/.sob7i-update/
+/Sob7iBuddy.settings.txt
+/Sob7iBuddy.update.log
+/error.log
+*.pfx
+*private-key*.xml

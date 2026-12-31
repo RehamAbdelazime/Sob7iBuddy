@@ -1,0 +1,106 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
+namespace Sob7iBuddy
+{
+    internal enum Pose { Idle, WalkA, WalkB, Sleep, Drag, Angry, Gaming, Celebrate, Fall }
+
+    internal sealed class SpriteLibrary
+    {
+        private readonly Dictionary<Pose, BitmapSource> sprites = new Dictionary<Pose, BitmapSource>();
+        private readonly BitmapSource celebrateHigh;
+
+        public SpriteLibrary()
+        {
+            sprites[Pose.Idle] = Trim(Load("Sob7iBuddy.Assets.idle.png"));
+            BitmapSource sheet = Load("Sob7iBuddy.Assets.poses.png");
+            Pose[] order = { Pose.WalkA, Pose.WalkB, Pose.Sleep, Pose.Drag, Pose.Angry, Pose.Gaming };
+            for (int i = 0; i < order.Length; i++)
+            {
+                int x0 = sheet.PixelWidth * (i % 3) / 3;
+                int x1 = sheet.PixelWidth * ((i % 3) + 1) / 3;
+                int y0 = sheet.PixelHeight * (i / 3) / 2;
+                int y1 = sheet.PixelHeight * ((i / 3) + 1) / 2;
+                sprites[order[i]] = Trim(new CroppedBitmap(sheet, new Int32Rect(x0, y0, x1 - x0, y1 - y0)));
+            }
+            // Preserve a common crop and baseline for both cheer frames so the
+            // mascot does not shrink or jump when the fists change position.
+            BitmapSource cheerSheet = Load("Sob7iBuddy.Assets.celebrate.png");
+            int frameWidth = cheerSheet.PixelWidth / 2;
+            var low = new CroppedBitmap(cheerSheet, new Int32Rect(0, 0, frameWidth, cheerSheet.PixelHeight));
+            var high = new CroppedBitmap(cheerSheet, new Int32Rect(frameWidth, 0, frameWidth, cheerSheet.PixelHeight));
+            Int32Rect a = OpaqueBounds(low);
+            Int32Rect b = OpaqueBounds(high);
+            int left = Math.Min(a.X, b.X);
+            int top = Math.Min(a.Y, b.Y);
+            int right = Math.Max(a.X + a.Width, b.X + b.Width);
+            int bottom = Math.Max(a.Y + a.Height, b.Y + b.Height);
+            var shared = new Int32Rect(left, top, right-left, bottom-top);
+            sprites[Pose.Celebrate] = Crop(low, shared);
+            celebrateHigh = Crop(high, shared);
+            sprites[Pose.Fall] = Trim(Load("Sob7iBuddy.Assets.fall.png"));
+        }
+
+        public BitmapSource this[Pose pose] { get { return sprites[pose]; } }
+
+        // A complete cheer takes 0.4s: fists up, then back down.
+        public static double CheerLift(double phase)
+        {
+            return (1.0 - Math.Cos(Math.Max(0, phase) * 2.0 * Math.PI * 2.5)) / 2.0;
+        }
+
+        public BitmapSource Frame(Pose pose, double phase)
+        {
+            if (pose == Pose.Celebrate && CheerLift(phase) >= 0.5) return celebrateHigh;
+            return sprites[pose];
+        }
+
+        private static BitmapSource Load(string resource)
+        {
+            using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(resource))
+            {
+                if (stream == null) throw new InvalidOperationException("Missing embedded sprite: " + resource);
+                var image = BitmapFrame.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+                image.Freeze();
+                return image;
+            }
+        }
+
+        // Crop transparent padding at runtime without changing the original artwork.
+        private static BitmapSource Trim(BitmapSource source)
+        {
+            return Crop(source, OpaqueBounds(source));
+        }
+
+        private static BitmapSource Crop(BitmapSource source, Int32Rect bounds)
+        {
+            var cropped = new CroppedBitmap(source, bounds);
+            cropped.Freeze();
+            return cropped;
+        }
+
+        private static Int32Rect OpaqueBounds(BitmapSource source)
+        {
+            var converted = new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
+            int w = converted.PixelWidth, h = converted.PixelHeight;
+            var pixels = new byte[w * h * 4];
+            converted.CopyPixels(pixels, w * 4, 0);
+            int left = w, right = -1, top = h, bottom = -1;
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                    if (pixels[(y * w + x) * 4 + 3] >= 40)
+                    {
+                        left = Math.Min(left, x); right = Math.Max(right, x);
+                        top = Math.Min(top, y); bottom = Math.Max(bottom, y);
+                    }
+            if (right < left) return new Int32Rect(0, 0, w, h);
+            left = Math.Max(0, left - 3); top = Math.Max(0, top - 3);
+            right = Math.Min(w-1, right+3); bottom = Math.Min(h-1, bottom+3);
+            return new Int32Rect(left, top, right-left+1, bottom-top+1);
+        }
+    }
+}

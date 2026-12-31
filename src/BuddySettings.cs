@@ -1,0 +1,63 @@
+using System;
+using System.Globalization;
+using System.IO;
+
+namespace Sob7iBuddy
+{
+    internal sealed class BuddySettings
+    {
+        private static readonly string FilePath = PortablePaths.SettingsPath;
+        public int Height = 150;
+        public bool AutoWalk = true;
+        public bool Topmost = true;
+        public bool HideInFullscreen = true;
+        public bool AutoUpdate = true;
+
+        public static BuddySettings Load()
+        {
+            var result = new BuddySettings();
+            try
+            {
+                string source = FilePath;
+                // Read-only migration from v0.2; all future writes stay beside the EXE.
+                if (!File.Exists(source)) source = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Sob7iBuddy", "settings.txt");
+                foreach (var line in File.ReadAllLines(source))
+                {
+                    var values = line.Split(new[] {'='}, 2);
+                    if (values.Length != 2) continue;
+                    bool flag; int size;
+                    switch (values[0])
+                    {
+                        case "Height":
+                            if (int.TryParse(values[1], out size) && (size == 100 || size == 150 || size == 200 || size == 250))
+                                result.Height = size;
+                            break;
+                        case "AutoWalk": if (bool.TryParse(values[1], out flag)) result.AutoWalk = flag; break;
+                        case "Topmost": if (bool.TryParse(values[1], out flag)) result.Topmost = flag; break;
+                        case "HideInFullscreen": if (bool.TryParse(values[1], out flag)) result.HideInFullscreen = flag; break;
+                        case "AutoUpdate": if (bool.TryParse(values[1], out flag)) result.AutoUpdate = flag; break;
+                    }
+                }
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            return result;
+        }
+
+        public void Save()
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(FilePath));
+                File.WriteAllLines(FilePath, new[] {
+                    "Height=" + Height.ToString(CultureInfo.InvariantCulture),
+                    "AutoWalk=" + AutoWalk, "Topmost=" + Topmost, "HideInFullscreen=" + HideInFullscreen,
+                    "AutoUpdate=" + AutoUpdate
+                });
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+}
