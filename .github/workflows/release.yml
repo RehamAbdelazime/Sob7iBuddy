@@ -2,8 +2,11 @@ name: Signed Windows release
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     tags:
       - 'v*'
+    paths:
+      - 'Release-Notes/v*.md'
 permissions:
   contents: write
 concurrency:
@@ -14,6 +17,21 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Validate release request
+        shell: powershell
+        run: |
+          $source = Get-Content -LiteralPath 'src/AssemblyInfo.cs' -Raw
+          $match = [regex]::Match($source, 'AssemblyVersion\("([0-9]+\.[0-9]+\.[0-9]+)\.0"\)')
+          if (!$match.Success) { throw 'A release requires a three-part version with a zero assembly revision.' }
+          $tag = 'v' + $match.Groups[1].Value
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne $tag) { throw 'Release tag and assembly version differ.' }
+          if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF_TYPE -eq 'branch') {
+            $event = Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw | ConvertFrom-Json
+            $added = @(git diff --name-only --diff-filter=A $event.before $event.after -- Release-Notes/)
+            if ($LASTEXITCODE -ne 0 -or $added -notcontains "Release-Notes/$tag.md") { throw 'A branch release requires a newly added release-notes file matching the assembly version.' }
+          }
       - name: Test gravity
         shell: cmd
         run: Test-Physics.cmd
@@ -26,11 +44,41 @@ jobs:
           SOB7I_SIGNING_KEY_XML: ${{ secrets.SOB7I_SIGNING_KEY_XML }}
         run: |
           if ([string]::IsNullOrWhiteSpace($env:SOB7I_SIGNING_KEY_XML)) { throw 'Configure SOB7I_SIGNING_KEY_XML first.' }
-          $expected = if ($env:GITHUB_EVENT_NAME -eq 'push') { $env:GITHUB_REF_NAME } else { '' }
+          $expected = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { '' }
           .\Release-Tools\Build-SignedRelease.ps1 -Repository $env:GITHUB_REPOSITORY -ExpectedTag $expected
       - name: Test official signed EXE from a clean directory
         shell: powershell
         run: .\Release-Tools\Test-PortableStartup.ps1 -Executable .\Sob7iBuddy.exe -Signed
+      - name: Verify update key continuity and version
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $content = gh api "repos/$env:GITHUB_REPOSITORY/contents/latest.txt?ref=update-feed" --jq '.content'
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot read the existing update feed.' }
+          $feed = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(($content -join '')))
+          $manifestMatch = [regex]::Match($feed, '(?m)^manifest=([^\r\n]+)')
+          $signatureMatch = [regex]::Match($feed, '(?m)^signature=([^\r\n]+)')
+          if (!$manifestMatch.Success -or !$signatureMatch.Success) { throw 'Existing update feed has no signed version.' }
+          $manifest = [Convert]::FromBase64String($manifestMatch.Groups[1].Value)
+          $signature = [Convert]::FromBase64String($signatureMatch.Groups[1].Value)
+          $oldVersion = [regex]::Match([Text.Encoding]::UTF8.GetString($manifest), '(?m)^version=([0-9]+\.[0-9]+\.[0-9]+)')
+          $assembly = [Reflection.Assembly]::LoadFrom((Join-Path $pwd 'Sob7iBuddy.exe'))
+          $nextVersion = $assembly.GetName().Version.ToString(3)
+          if (!$oldVersion.Success -or [version]$nextVersion -le [version]$oldVersion.Groups[1].Value) { throw 'A published update must have a newer version.' }
+          $stream = $assembly.GetManifestResourceStream('Sob7iBuddy.Assets.update-config.txt')
+          if ($null -eq $stream) { throw 'Missing embedded update configuration.' }
+          $reader = New-Object IO.StreamReader -ArgumentList $stream
+          try { $config = $reader.ReadToEnd() } finally { $reader.Dispose() }
+          $key = [regex]::Match($config, '(?m)^publicKey=([^\r\n]+)')
+          if (!$key.Success) { throw 'Signed EXE is missing the update public key.' }
+          $rsa = New-Object Security.Cryptography.RSACryptoServiceProvider
+          $rsa.PersistKeyInCsp = $false
+          try {
+            $rsa.FromXmlString($key.Groups[1].Value)
+            if (!$rsa.VerifyData($manifest, [Security.Cryptography.CryptoConfig]::MapNameToOID('SHA256'), $signature)) { throw 'Release signing key differs from the established update trust key.' }
+          } finally { $rsa.Dispose() }
+          Write-Host "Verified update continuity: $($oldVersion.Groups[1].Value) -> $nextVersion"
       - name: Publish one portable EXE
         shell: powershell
         env:
@@ -39,8 +87,10 @@ jobs:
           $version = [Reflection.AssemblyName]::GetAssemblyName((Join-Path $pwd 'Sob7iBuddy.exe')).Version
           $tag = 'v' + $version.ToString(3)
           $dir = Join-Path 'dist' $tag
-          $tagArgs = if ($env:GITHUB_EVENT_NAME -eq 'push') { @('--verify-tag') } else { @('--target', $env:GITHUB_SHA) }
-          gh release create $tag @tagArgs --title "Sob7i Buddy $tag" --notes "Download Sob7iBuddy.exe and double-click it. No installer or additional downloads are required. The app handles its own signed updates." "$dir\Sob7iBuddy.exe"
+          $tagArgs = if ($env:GITHUB_REF_TYPE -eq 'tag') { @('--verify-tag') } else { @('--target', $env:GITHUB_SHA) }
+          $notes = Join-Path 'Release-Notes' ($tag + '.md')
+          $notesArgs = if (Test-Path -LiteralPath $notes) { @('--notes-file', $notes) } else { @('--notes', 'Download Sob7iBuddy.exe and double-click it. No installer or additional downloads are required. The app handles its own signed updates.') }
+          gh release create $tag @tagArgs --title "Sob7i Buddy $tag" @notesArgs "$dir\Sob7iBuddy.exe"
           if ($LASTEXITCODE -ne 0) { throw 'Release upload failed.' }
       - name: Publish updater metadata separately
         shell: powershell
