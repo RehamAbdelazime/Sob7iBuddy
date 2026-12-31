@@ -1,5 +1,6 @@
 name: Signed Windows release
 on:
+  workflow_dispatch:
   push:
     tags:
       - 'v*'
@@ -22,13 +23,16 @@ jobs:
           SOB7I_SIGNING_KEY_XML: ${{ secrets.SOB7I_SIGNING_KEY_XML }}
         run: |
           if ([string]::IsNullOrWhiteSpace($env:SOB7I_SIGNING_KEY_XML)) { throw 'Configure SOB7I_SIGNING_KEY_XML first.' }
-          .\Release-Tools\Build-SignedRelease.ps1 -Repository $env:GITHUB_REPOSITORY -ExpectedTag $env:GITHUB_REF_NAME
+          $expected = if ($env:GITHUB_EVENT_NAME -eq 'push') { $env:GITHUB_REF_NAME } else { '' }
+          .\Release-Tools\Build-SignedRelease.ps1 -Repository $env:GITHUB_REPOSITORY -ExpectedTag $expected
       - name: Publish release and update assets
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = $env:GITHUB_REF_NAME
+          $version = [Reflection.AssemblyName]::GetAssemblyName((Join-Path $pwd 'Sob7iBuddy.exe')).Version
+          $tag = 'v' + $version.ToString(3)
           $dir = Join-Path 'dist' $tag
-          gh release create $tag --verify-tag --title "Sob7i Buddy $tag" --generate-notes "$dir\Sob7iBuddy.exe" "$dir\Sob7iBuddy-Portable.zip" "$dir\update-manifest.txt" "$dir\update-manifest.sig"
+          $tagArgs = if ($env:GITHUB_EVENT_NAME -eq 'push') { @('--verify-tag') } else { @('--target', $env:GITHUB_SHA) }
+          gh release create $tag @tagArgs --title "Sob7i Buddy $tag" --generate-notes "$dir\Sob7iBuddy.exe" "$dir\Sob7iBuddy-Portable.zip" "$dir\update-manifest.txt" "$dir\update-manifest.sig"
           if ($LASTEXITCODE -ne 0) { throw 'Release upload failed.' }

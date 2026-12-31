@@ -24,3 +24,14 @@ jobs:
         with:
           name: Sob7iBuddy-dev-portable
           path: dist/Portable/Sob7iBuddy.exe
+      - name: Verify signed release packaging using an ephemeral test key
+        shell: powershell
+        run: |
+          $key = Join-Path $env:RUNNER_TEMP 'sob7i-ci-test-private-key.xml'
+          if (Test-Path -LiteralPath $key) { Remove-Item -LiteralPath $key -Force }
+          try {
+            .\Release-Tools\New-SigningKey.ps1 -KeyPath $key
+            .\Release-Tools\Build-SignedRelease.ps1 -Repository $env:GITHUB_REPOSITORY -KeyPath $key
+          } finally {
+            if (Test-Path -LiteralPath $key) { Remove-Item -LiteralPath $key -Force }
+          }
