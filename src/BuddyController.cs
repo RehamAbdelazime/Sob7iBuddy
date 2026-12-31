@@ -27,7 +27,7 @@ namespace Sob7iBuddy
         private readonly DropPhysics drop = new DropPhysics();
         private static readonly TimeSpan NormalTick = TimeSpan.FromMilliseconds(50);
         private static readonly TimeSpan FallingTick = TimeSpan.FromMilliseconds(16);
-        private readonly Forms.ToolStripMenuItem visibilityItem, walkItem, topItem, fullscreenItem, pauseItem;
+        private readonly Forms.ToolStripMenuItem visibilityItem, walkItem, topItem, fullscreenItem, pauseItem, throwItem;
         private readonly Forms.ToolStripMenuItem[] sizeItems = new Forms.ToolStripMenuItem[4];
         private readonly int[] sizes = { 100, 150, 200, 250 };
 
@@ -65,6 +65,7 @@ namespace Sob7iBuddy
             visibilityItem = Item("Hide Sob7i", ToggleVisibility);
             pauseItem = Item("Pause animation", delegate { paused = !paused; walking = false; ScheduleWalk(); });
             walkItem = Item("Auto walk", delegate { settings.AutoWalk = !settings.AutoWalk; walking = false; ScheduleWalk(); Save(); });
+            throwItem = Item("Throw momentum", delegate { settings.ThrowMomentum = !settings.ThrowMomentum; Save(); });
             topItem = Item("Always on top", delegate { settings.Topmost = !settings.Topmost; buddy.Topmost = settings.Topmost; Save(); });
             fullscreenItem = Item("Hide in fullscreen games", delegate { settings.HideInFullscreen = !settings.HideInFullscreen; fullscreenHidden = false; nextFullscreenCheck = 0; UpdateVisibility(); Save(); });
             var sizeMenu = new Forms.ToolStripMenuItem("Size");
@@ -150,6 +151,7 @@ namespace Sob7iBuddy
             pauseItem.Text = paused ? "Resume animation" : "Pause animation";
             pauseItem.Checked = paused;
             walkItem.Checked = settings.AutoWalk;
+            throwItem.Checked = settings.ThrowMomentum;
             topItem.Checked = settings.Topmost;
             fullscreenItem.Checked = settings.HideInFullscreen;
             autoUpdateItem.Checked = settings.AutoUpdate;
@@ -217,16 +219,25 @@ namespace Sob7iBuddy
         private void ShowMenu() { RefreshMenu(); menu.Show(Forms.Cursor.Position); }
         private void ScheduleWalk() { nextWalk = Now + random.Next(9, 22); }
 
-        private void BeginDrop()
+        private Pose DropPose()
+        {
+            if (drop.Airborne) return Pose.Fall;
+            if (drop.Landing) return drop.LandingElapsed < 0.15 ? Pose.Land : Pose.Recover;
+            return Pose.Idle;
+        }
+
+        private void BeginDrop(double vx, double vy)
         {
             walking = false;
             reaction = null;
             manualPose = null;
-            drop.Begin(buddy.Top, buddy.FloorTop);
+            if (!settings.ThrowMomentum) vx = vy = 0;
+            drop.Begin(buddy.Left, buddy.Top, buddy.PhysicsBounds(), vx, vy);
+            buddy.Left = drop.Left;
             buddy.Top = drop.Top;
             lastFrame = Now;
             if (!drop.Active) buddy.DockToFloor();
-            buddy.Display(drop.Active ? Pose.Fall : Pose.Idle, lastFrame, direction);
+            buddy.Display(DropPose(), 0, direction, drop.VelocityX, drop.ImpactSpeed);
             if (timer != null) timer.Interval = drop.Active ? FallingTick : NormalTick;
             ScheduleWalk();
         }
@@ -280,12 +291,13 @@ namespace Sob7iBuddy
             Pose pose = Pose.Idle;
             // Dragging and gravity take precedence over moods and animation pause.
             if (buddy.IsDragging) pose = Pose.Drag;
-            else if (buddy.IsPressed) { walking = false; pose = drop.Active ? Pose.Fall : (reaction ?? Pose.Idle); }
+            else if (buddy.IsPressed) { walking = false; pose = drop.Active ? DropPose() : (reaction ?? Pose.Idle); }
             else if (drop.Active)
             {
-                drop.Step(dt, buddy.FloorTop);
+                drop.Step(dt, buddy.PhysicsBounds());
+                buddy.Left = drop.Left;
                 buddy.Top = drop.Top;
-                pose = drop.Active ? Pose.Fall : Pose.Idle;
+                pose = DropPose();
                 if (!drop.Active)
                 {
                     buddy.DockToFloor();
@@ -329,7 +341,10 @@ namespace Sob7iBuddy
             }
             double phase = paused && !buddy.IsDragging && !drop.Active
                 ? 0 : (pose == Pose.Celebrate ? Math.Max(0, now - reactionStart) : now);
-            buddy.Display(pose, phase, direction);
+            if (pose == Pose.Fall) phase = drop.AirElapsed;
+            if (pose == Pose.Land || pose == Pose.Recover) phase = drop.LandingElapsed;
+            buddy.Display(pose, phase, direction,
+                pose == Pose.Drag ? buddy.DragVelocityX : drop.VelocityX, drop.ImpactSpeed);
         }
 
         private void Exit()

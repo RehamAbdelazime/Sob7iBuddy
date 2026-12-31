@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -19,11 +20,14 @@ namespace Sob7iBuddy
         private Pose? displayed;
         private BitmapSource displayedFrame;
         private Point downCursor, downWindow;
+        private readonly Stopwatch pointerClock = Stopwatch.StartNew();
+        private readonly ThrowTracker throwTracker = new ThrowTracker();
         private bool pressed, dragging;
         private int spriteHeight;
 
         public event Action DragStarted;
-        public event Action DragEnded;
+        public event Action<double, double> DragEnded;
+        public double DragVelocityX { get { return throwTracker.VelocityX; } }
         public event Action Tapped;
         public event Action MenuRequested;
         public bool IsDragging { get { return dragging; } }
@@ -81,13 +85,13 @@ namespace Sob7iBuddy
         {
             if (spriteHeight != 0 && !double.IsNaN(Top)) Top += spriteHeight - height;
             spriteHeight = height;
-            Width = height * 1.10;
-            Height = height + 22;
+            Width = height * 1.45;
+            Height = height + Math.Max(22, Math.Ceiling(height * 0.18));
             if (displayed.HasValue && displayedFrame != null) FitSprite(displayed.Value, displayedFrame);
             if (IsLoaded) ClampToCurrentScreen();
         }
 
-        public void Display(Pose pose, double phase, int direction)
+        public void Display(Pose pose, double phase, int direction, double motionX = 0, double impactSpeed = 0)
         {
             BitmapSource frame = sprites.Frame(pose, phase);
             if (displayed != pose || displayedFrame != frame)
@@ -108,7 +112,17 @@ namespace Sob7iBuddy
                 offset = -Math.Min(11.0, spriteHeight * 0.065) * SpriteLibrary.CheerLift(phase);
             }
             if (pose == Pose.Angry) angle = 2 * Math.Sin(phase * 25);
-            if (pose == Pose.Drag) angle = 5 * Math.Sin(phase * 7);
+            if (pose == Pose.Drag) angle = Math.Max(-13, Math.Min(13, motionX / 110)) + 2 * Math.Sin(phase * 7);
+            if (pose == Pose.Fall)
+                angle = Math.Max(-14, Math.Min(14, motionX / 85)) + 3 * Math.Sin(phase * 16);
+            if (pose == Pose.Land)
+            {
+                double strength = Math.Min(1, Math.Max(0.25, impactSpeed / 1250.0));
+                double squash = Math.Max(0, 1.0 - phase / 0.15) * strength;
+                sx = 1 + 0.12 * squash;
+                sy = 1 - 0.13 * squash;
+            }
+            if (pose == Pose.Recover) sx = 1 + 0.02 * Math.Sin(phase * 27);
             scale.ScaleX = sx; scale.ScaleY = sy;
             rotation.Angle = angle; shift.Y = offset;
         }
@@ -120,7 +134,7 @@ namespace Sob7iBuddy
         {
             double targetHeight = spriteHeight * ((pose == Pose.Sleep || pose == Pose.Gaming) ? 0.72 : 1);
             double aspect = (double)bitmap.PixelWidth / bitmap.PixelHeight;
-            double actualHeight = Math.Min(targetHeight, (Width - 10) / aspect);
+            double actualHeight = Math.Min(targetHeight, (Width - 12) / aspect);
             character.Width = actualHeight * aspect;
             character.Height = actualHeight;
         }
@@ -132,6 +146,13 @@ namespace Sob7iBuddy
                 var area = AreaAtCurrentPosition();
                 return Math.Max(area.Top, area.Bottom - Height);
             }
+        }
+
+        public DropBounds PhysicsBounds()
+        {
+            Rect area = AreaAtCurrentPosition();
+            return new DropBounds(area.Left, Math.Max(area.Left, area.Right - Width),
+                area.Top, Math.Max(area.Top, area.Bottom - Height));
         }
 
         public void DockToFloor()
@@ -191,6 +212,7 @@ namespace Sob7iBuddy
             pressed = true;
             dragging = false;
             downCursor = CursorDip();
+            throwTracker.Reset(pointerClock.Elapsed.TotalSeconds, downCursor.X, downCursor.Y);
             downWindow = new Point(Left, Top);
             if (!CaptureMouse()) { pressed = false; return; }
             e.Handled = true;
@@ -200,7 +222,9 @@ namespace Sob7iBuddy
         {
             if (!pressed) return;
             if (e.LeftButton != MouseButtonState.Pressed) { FinishPointer(false); return; }
-            Vector delta = CursorDip() - downCursor;
+            Point cursor = CursorDip();
+            throwTracker.Add(pointerClock.Elapsed.TotalSeconds, cursor.X, cursor.Y);
+            Vector delta = cursor - downCursor;
             if (!dragging && delta.Length >= 5)
             {
                 dragging = true;
@@ -232,7 +256,12 @@ namespace Sob7iBuddy
                 // including when crossing monitors or releasing over the taskbar.
                 var screen = Forms.Screen.FromPoint(Forms.Cursor.Position);
                 Clamp(ToDip(screen.WorkingArea));
-                if (DragEnded != null) DragEnded();
+                Point cursor = CursorDip();
+                throwTracker.Add(pointerClock.Elapsed.TotalSeconds, cursor.X, cursor.Y);
+                // A lost capture is not an intentional throw.
+                double vx = allowTap ? throwTracker.VelocityX : 0;
+                double vy = allowTap ? throwTracker.VelocityY : 0;
+                if (DragEnded != null) DragEnded(vx, vy);
             }
             else if (allowTap && Tapped != null) Tapped();
         }

@@ -13,6 +13,7 @@ namespace Sob7iBuddy
         public bool Topmost = true;
         public bool HideInFullscreen = true;
         public bool AutoUpdate = true;
+        public bool ThrowMomentum = true;
 
         public static BuddySettings Load()
         {
@@ -44,6 +45,7 @@ namespace Sob7iBuddy
                         case "Topmost": if (bool.TryParse(values[1], out flag)) result.Topmost = flag; break;
                         case "HideInFullscreen": if (bool.TryParse(values[1], out flag)) result.HideInFullscreen = flag; break;
                         case "AutoUpdate": if (bool.TryParse(values[1], out flag)) result.AutoUpdate = flag; break;
+                        case "ThrowMomentum": if (bool.TryParse(values[1], out flag)) result.ThrowMomentum = flag; break;
                     }
                 }
             }
@@ -63,7 +65,7 @@ namespace Sob7iBuddy
                 File.WriteAllLines(FilePath, new[] {
                     "Height=" + Height.ToString(CultureInfo.InvariantCulture),
                     "AutoWalk=" + AutoWalk, "Topmost=" + Topmost, "HideInFullscreen=" + HideInFullscreen,
-                    "AutoUpdate=" + AutoUpdate
+                    "AutoUpdate=" + AutoUpdate, "ThrowMomentum=" + ThrowMomentum
                 });
             }
             catch (IOException) { }

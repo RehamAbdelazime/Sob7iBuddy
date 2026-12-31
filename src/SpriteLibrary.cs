@@ -7,12 +7,13 @@ using System.Windows.Media.Imaging;
 
 namespace Sob7iBuddy
 {
-    internal enum Pose { Idle, WalkA, WalkB, Sleep, Drag, Angry, Gaming, Celebrate, Fall }
+    internal enum Pose { Idle, WalkA, WalkB, Sleep, Drag, Angry, Gaming, Celebrate, Fall, Land, Recover }
 
     internal sealed class SpriteLibrary
     {
         private readonly Dictionary<Pose, BitmapSource> sprites = new Dictionary<Pose, BitmapSource>();
         private readonly BitmapSource celebrateHigh;
+        private readonly BitmapSource fallAlt;
 
         public SpriteLibrary()
         {
@@ -42,7 +43,26 @@ namespace Sob7iBuddy
             var shared = new Int32Rect(left, top, right-left, bottom-top);
             sprites[Pose.Celebrate] = Crop(low, shared);
             celebrateHigh = Crop(high, shared);
-            sprites[Pose.Fall] = Trim(Load("Sob7iBuddy.Assets.fall.png"));
+            // All four poses share a crop and scale: the crouch stays
+            // shorter, rather than being stretched to standing height.
+            BitmapSource physics = Load("Sob7iBuddy.Assets.physics.png");
+            int pw = physics.PixelWidth / 2, ph = physics.PixelHeight / 2;
+            var frames = new BitmapSource[4];
+            int pl = pw, pt = ph, pr = 0, pb = 0;
+            for (int i = 0; i < frames.Length; i++)
+            {
+                frames[i] = new CroppedBitmap(physics, new Int32Rect(
+                    (i % 2) * pw, (i / 2) * ph, pw, ph));
+                Int32Rect bounds = OpaqueBounds(frames[i]);
+                pl = Math.Min(pl, bounds.X); pt = Math.Min(pt, bounds.Y);
+                pr = Math.Max(pr, bounds.X + bounds.Width);
+                pb = Math.Max(pb, bounds.Y + bounds.Height);
+            }
+            Int32Rect physicsCrop = new Int32Rect(pl, pt, pr - pl, pb - pt);
+            sprites[Pose.Fall] = Crop(frames[0], physicsCrop);
+            fallAlt = Crop(frames[1], physicsCrop);
+            sprites[Pose.Land] = Crop(frames[2], physicsCrop);
+            sprites[Pose.Recover] = Crop(frames[3], physicsCrop);
         }
 
         public BitmapSource this[Pose pose] { get { return sprites[pose]; } }
@@ -56,6 +76,7 @@ namespace Sob7iBuddy
         public BitmapSource Frame(Pose pose, double phase)
         {
             if (pose == Pose.Celebrate && CheerLift(phase) >= 0.5) return celebrateHigh;
+            if (pose == Pose.Fall && (int)(Math.Max(0, phase) * 10) % 2 == 1) return fallAlt;
             return sprites[pose];
         }
 

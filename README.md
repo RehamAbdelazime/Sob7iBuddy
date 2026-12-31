@@ -1,4 +1,4 @@
-# Sob7i Buddy — v0.3.1
+# Sob7i Buddy — v0.3.2
 
 A little animated Windows desktop companion for Sob7i El Geel. It stands on the taskbar, walks, sleeps, plays, cheers, reacts, and can be picked up and dropped. It lives in the system tray, not the taskbar or Alt+Tab.
 
@@ -13,7 +13,8 @@ Once the first signed release is published, download [**Sob7iBuddy.exe**](https:
 - Updates require a writable folder and the official GitHub release feed. Failed checks never stop the buddy. The current EXE is backed up as `.sob7i-update\previous.exe`; settings are not replaced.
 
 ## Controls
-- Drag with the left mouse button; release to fall and stop on the taskbar.
+- Drag with the left mouse button; release to fall, or flick and release to throw. Sob7i flails, carries your throw momentum, rebounds against the screen edges and ceiling, and crouches on first contact with the taskbar before recovering. The landing never bounces upward.
+- Toggle **Throw momentum** in the tray to return to gravity-only drops.
 - Click once to cheer with both fists. Rapid clicks make the buddy angry.
 - Right-click the buddy or tray icon for controls. Double-click the tray icon to show/hide.
 - Resize, pause, enable/disable walking or always-on-top, hide in fullscreen, pick a mood, reset position or exit.
@@ -21,14 +22,14 @@ Once the first signed release is published, download [**Sob7iBuddy.exe**](https:
 ## Local development
 Run **Build-and-Run.cmd** on Windows, or **Build-Portable.cmd** to produce the single EXE under `dist\Portable`. This uses Windows' .NET Framework C# compiler and WPF. The ordinary local development build has no trusted release signing key, so automatic downloads are intentionally unavailable until a signed build is created.
 
-Run `Test-Physics.cmd` and `Test-Updates.cmd` from Command Prompt; the second checks signed manifest authentication, modification rejection, wrong signer and payload hash rejection.
+Run `Test-Physics.cmd` and `Test-Updates.cmd` from Command Prompt. Physics tests cover gravity, throw velocity, side/ceiling collisions, taskbar contact, grounded settling, and stale pointer samples; the second checks signed manifest authentication, modification rejection, wrong signer and payload hash rejection.
 
 ## Maintainer: enable signed releases (once)
 
 1. Make this repository Public so end users can download without credentials.
 2. On your own Windows PC, run **Create-Signing-Key.cmd** once. It generates an RSA private key outside the repo at `%USERPROFILE%\.sob7i-buddy-signing\private-key.xml`. Back this up securely. Do not commit it, send it in chat, or regenerate it for an established channel.
 3. In the repository's **Settings > Secrets and variables > Actions**, create the secret **SOB7I_SIGNING_KEY_XML** or edit the existing secret. Run **Copy-Signing-Key.cmd** to copy a validated single-line Base64 representation of the original key to the clipboard, then paste it into the secret. Raw XML is also accepted, but Base64 is recommended to avoid copy/paste damage. Clear the clipboard afterwards. Never put it in a source file. Enable GitHub Actions if required.
-4. Open **Actions > Signed Windows release > Run workflow**, select main, and run it. Alternatively push a new tag matching `src/AssemblyInfo.cs` (currently `v0.3.1`). The workflow builds on Windows, runs tests, embeds the public key and signs a version/hash/size manifest, then publishes only the EXE in Releases and separately publishes an atomic signed manifest to the update-feed branch. GitHub automatically adds its own source-code archive links; users ignore those. Subsequent runs with a new assembly version publish updates in the same way. Bump the AssemblyInfo and app manifest versions before each tag, with a zero fourth segment.
+4. Open **Actions > Signed Windows release > Run workflow**, select main, and run it. Alternatively push a new tag matching `src/AssemblyInfo.cs` (currently `v0.3.2`). The workflow builds on Windows, runs tests, embeds the public key and signs a version/hash/size manifest, then publishes only the EXE in Releases and separately publishes an atomic signed manifest to the update-feed branch. GitHub automatically adds its own source-code archive links; users ignore those. Subsequent runs with a new assembly version publish updates in the same way. Bump the AssemblyInfo and app manifest versions before each tag, with a zero fourth segment.
 
 For an offline maintainer build, run `Release-Tools/Build-SignedRelease.ps1` on Windows with the same private key. It creates the EXE and an updater metadata envelope in `dist\v<version>`. Publish the EXE to a matching release and update the feed with latest.txt; use the workflow to do both automatically.
 
@@ -39,4 +40,4 @@ A first signed release is needed to bootstrap automatic updates; unsigned develo
 The Windows build workflow copies only Sob7iBuddy.exe to a new folder containing spaces and non-ASCII characters, uses a different working directory, and launches it with default settings. It checks both development and signed builds without checking for updates or requiring a previous installation. If startup fails on a user's PC, report the full message and error.log (or the temporary diagnostic path displayed in the message). Windows 10/11 with .NET Framework 4.8 is required.
 
 ## Validation
-Windows CI successfully ran the gravity and update manifest tests and compiled the portable developer executable. The actual live signed update download/install path still needs a first public signed release and on-device test.
+Windows CI runs physics and update manifest tests, compiles the portable executable, and checks startup in a clean directory. The actual live signed update download/install path still needs a first public signed release and on-device test.
