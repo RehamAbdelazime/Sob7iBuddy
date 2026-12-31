@@ -7,13 +7,14 @@ using System.Windows.Media.Imaging;
 
 namespace Sob7iBuddy
 {
-    internal enum Pose { Idle, WalkA, WalkB, Sleep, Drag, Angry, Gaming, Celebrate, Fall, Land, Recover }
+    internal enum Pose { Idle, WalkA, WalkB, Sleep, Drag, Angry, Gaming, Celebrate, Fall, Land, Recover, Snack }
 
     internal sealed class SpriteLibrary
     {
         private readonly Dictionary<Pose, BitmapSource> sprites = new Dictionary<Pose, BitmapSource>();
         private readonly BitmapSource celebrateHigh;
         private readonly BitmapSource[] airFrames;
+        private readonly BitmapSource[] snackFrames;
 
         public SpriteLibrary()
         {
@@ -63,6 +64,8 @@ namespace Sob7iBuddy
             sprites[Pose.Recover] = Crop(frames[3], physicsCrop);
             airFrames = LoadAirFrames();
             sprites[Pose.Fall] = airFrames[0];
+            snackFrames = LoadSnackFrames();
+            sprites[Pose.Snack] = snackFrames[0];
         }
 
         public BitmapSource this[Pose pose] { get { return sprites[pose]; } }
@@ -77,6 +80,7 @@ namespace Sob7iBuddy
         {
             if (pose == Pose.Celebrate && CheerLift(phase) >= 0.5) return celebrateHigh;
             if (pose == Pose.Fall) return airFrames[FallAnimation.FrameIndex(phase)];
+            if (pose == Pose.Snack) return snackFrames[GamingSession.SnackFrame(phase)];
             return sprites[pose];
         }
 
@@ -112,6 +116,39 @@ namespace Sob7iBuddy
                     dc.DrawImage(sprite, new Rect((w - sprite.PixelWidth) / 2.0,
                         (h - sprite.PixelHeight) / 2.0, sprite.PixelWidth, sprite.PixelHeight));
                 var canvas = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+                canvas.Render(drawing);
+                canvas.Freeze();
+                result[i] = canvas;
+            }
+            return result;
+        }
+
+        private static BitmapSource[] LoadSnackFrames()
+        {
+            BitmapSource sheet = Load("Sob7iBuddy.Assets.snack.png");
+            var trimmed = new BitmapSource[4];
+            int width = 0, height = 0;
+            for (int i = 0; i < trimmed.Length; i++)
+            {
+                int x0 = sheet.PixelWidth * (i % 2) / 2;
+                int x1 = sheet.PixelWidth * ((i % 2) + 1) / 2;
+                int y0 = sheet.PixelHeight * (i / 2) / 2;
+                int y1 = sheet.PixelHeight * ((i / 2) + 1) / 2;
+                trimmed[i] = Trim(new CroppedBitmap(sheet, new Int32Rect(x0, y0, x1-x0, y1-y0)));
+                width = Math.Max(width, trimmed[i].PixelWidth);
+                height = Math.Max(height, trimmed[i].PixelHeight);
+            }
+            // Keep cross-legged feet on the same baseline, even if the image
+            // generation positioned a pose a few pixels to the side.
+            var result = new BitmapSource[trimmed.Length];
+            for (int i = 0; i < result.Length; i++)
+            {
+                BitmapSource sprite = trimmed[i];
+                var drawing = new DrawingVisual();
+                using (DrawingContext dc = drawing.RenderOpen())
+                    dc.DrawImage(sprite, new Rect((width-sprite.PixelWidth)/2.0,
+                        height-sprite.PixelHeight, sprite.PixelWidth, sprite.PixelHeight));
+                var canvas = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
                 canvas.Render(drawing);
                 canvas.Freeze();
                 result[i] = canvas;

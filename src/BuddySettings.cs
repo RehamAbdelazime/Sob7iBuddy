@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Security;
@@ -14,6 +15,8 @@ namespace Sob7iBuddy
         public bool HideInFullscreen = true;
         public bool AutoUpdate = true;
         public bool ThrowMomentum = true;
+        public bool SmartGaming = true;
+        public readonly HashSet<string> CustomGames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         public static BuddySettings Load()
         {
@@ -46,6 +49,11 @@ namespace Sob7iBuddy
                         case "HideInFullscreen": if (bool.TryParse(values[1], out flag)) result.HideInFullscreen = flag; break;
                         case "AutoUpdate": if (bool.TryParse(values[1], out flag)) result.AutoUpdate = flag; break;
                         case "ThrowMomentum": if (bool.TryParse(values[1], out flag)) result.ThrowMomentum = flag; break;
+                        case "SmartGaming": if (bool.TryParse(values[1], out flag)) result.SmartGaming = flag; break;
+                        case "CustomGames":
+                            foreach (string game in values[1].Split(';'))
+                                if (GameRecognition.ValidCustomName(game)) result.CustomGames.Add(GameRecognition.Normalize(game));
+                            break;
                     }
                 }
             }
@@ -65,7 +73,8 @@ namespace Sob7iBuddy
                 File.WriteAllLines(FilePath, new[] {
                     "Height=" + Height.ToString(CultureInfo.InvariantCulture),
                     "AutoWalk=" + AutoWalk, "Topmost=" + Topmost, "HideInFullscreen=" + HideInFullscreen,
-                    "AutoUpdate=" + AutoUpdate, "ThrowMomentum=" + ThrowMomentum
+                    "AutoUpdate=" + AutoUpdate, "ThrowMomentum=" + ThrowMomentum,
+                    "SmartGaming=" + SmartGaming, "CustomGames=" + string.Join(";", CustomGames)
                 });
             }
             catch (IOException) { }

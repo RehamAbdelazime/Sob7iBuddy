@@ -1,4 +1,4 @@
-# Sob7i Buddy — v0.3.3
+# Sob7i Buddy — v0.4.0
 
 A little animated Windows desktop companion for Sob7i El Geel. It stands on the taskbar, walks, sleeps, plays, cheers, reacts, and can be picked up and dropped. It lives in the system tray, not the taskbar or Alt+Tab.
 
@@ -19,6 +19,15 @@ Once the first signed release is published, download [**Sob7iBuddy.exe**](https:
 - Right-click the buddy or tray icon for controls. Double-click the tray icon to show/hide.
 - Resize, pause, enable/disable walking or always-on-top, hide in fullscreen, pick a mood, reset position or exit.
 
+## Smart Gaming Mode
+
+Enabled by default. The buddy recognizes known game executables and common game-install paths when they receive foreground focus. When you switch to another window for five seconds while the game is still running, the buddy takes a four-frame animated snack break. Focusing the game resumes gaming; closing it restores ordinary behavior. No process memory, overlays, input hooks, or game injection are used.
+
+- Toggle **Smart Gaming Mode** in the tray. Use **Add game executable...** to register unsupported games, and **Remove custom game** to remove registrations. Only executable names are stored in portable settings.
+- **Mood / action > Snack break** lets you try it manually. Choose **Automatic** to restore detection and ordinary behavior.
+- **Hide in fullscreen on this monitor** remains enabled by default. The mode is still tracked while hidden; turn it off to keep the buddy visible over compatible borderless/windowed games. Fullscreen on another monitor does not hide the buddy.
+- Game recognition is heuristic and starts when a recognized game gets foreground focus; it does not claim to identify every game or to overlay exclusive fullscreen applications.
+
 ## Local development
 Run **Build-and-Run.cmd** on Windows, or **Build-Portable.cmd** to produce the single EXE under `dist\Portable`. This uses Windows' .NET Framework C# compiler and WPF. The ordinary local development build has no trusted release signing key, so automatic downloads are intentionally unavailable until a signed build is created.
 
@@ -29,7 +38,7 @@ Run `Test-Physics.cmd` and `Test-Updates.cmd` from Command Prompt. Physics tests
 1. Make this repository Public so end users can download without credentials.
 2. On your own Windows PC, run **Create-Signing-Key.cmd** once. It generates an RSA private key outside the repo at `%USERPROFILE%\.sob7i-buddy-signing\private-key.xml`. Back this up securely. Do not commit it, send it in chat, or regenerate it for an established channel.
 3. In the repository's **Settings > Secrets and variables > Actions**, create the secret **SOB7I_SIGNING_KEY_XML** or edit the existing secret. Run **Copy-Signing-Key.cmd** to copy a validated single-line Base64 representation of the original key to the clipboard, then paste it into the secret. Raw XML is also accepted, but Base64 is recommended to avoid copy/paste damage. Clear the clipboard afterwards. Never put it in a source file. Enable GitHub Actions if required.
-4. Open **Actions > Signed Windows release > Run workflow**, select main, and run it. Alternatively push a new tag matching `src/AssemblyInfo.cs` (currently `v0.3.3`), or deliberately publish a new version by adding `Release-Notes/v<version>.md` on main after bumping the assembly version. Ordinary main commits do not publish releases. The release notes file is used as the GitHub release description. The workflow builds on Windows, runs tests, embeds the public key and signs a version/hash/size manifest, then publishes only the EXE in Releases and separately publishes an atomic signed manifest to the update-feed branch. GitHub automatically adds its own source-code archive links; users ignore those. Subsequent runs with a new assembly version publish updates in the same way. Bump the AssemblyInfo and app manifest versions before each tag, with a zero fourth segment.
+4. Open **Actions > Signed Windows release > Run workflow**, select main, and run it. Alternatively push a new tag matching `src/AssemblyInfo.cs` (currently `v0.4.0`), or deliberately publish a new version by adding `Release-Notes/v<version>.md` on main after bumping the assembly version. Ordinary main commits do not publish releases. The release notes file is used as the GitHub release description. The workflow builds on Windows, runs tests, embeds the public key and signs a version/hash/size manifest, then publishes only the EXE in Releases and separately publishes an atomic signed manifest to the update-feed branch. GitHub automatically adds its own source-code archive links; users ignore those. Subsequent runs with a new assembly version publish updates in the same way. Bump the AssemblyInfo and app manifest versions before each tag, with a zero fourth segment.
 
 For an offline maintainer build, run `Release-Tools/Build-SignedRelease.ps1` on Windows with the same private key. It creates the EXE and an updater metadata envelope in `dist\v<version>`. Publish the EXE to a matching release and update the feed with latest.txt; use the workflow to do both automatically.
 

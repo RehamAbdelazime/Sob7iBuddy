@@ -50,15 +50,17 @@ internal static class VisualRegression
             var capture = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(40) };
             var clock = new Stopwatch();
             var airFrames = new HashSet<object>();
+            var snackFrames = new HashSet<object>();
             var poses = new HashSet<string>();
-            int scenario = -1, frame = 0, result = 0;
+            int scenario = -1, frame = 0, result = 0, gamePhase = 0;
+            object simulatedGame = null;
             bool touched = false;
             Rect area = Rect.Empty;
             double floor = 0, landedAt = -1, idleAt = -1, previousTop = 0;
             StreamWriter csv = null;
             string folder = null;
-            string[] names = { "standard-drop", "instant-top-release" };
-            double[] times = { 2.5, 3.6 };
+            string[] names = { "standard-drop", "instant-top-release", "smart-gaming" };
+            double[] times = { 2.5, 3.6, 5.5 };
 
             Action startCase = delegate
             {
@@ -69,14 +71,23 @@ internal static class VisualRegression
                 Directory.CreateDirectory(folder);
                 csv = new StreamWriter(Path.Combine(folder, "telemetry.csv"));
                 csv.WriteLine("frame,seconds,pose,left,top,floor,airborne,landing,alpha_count,alpha_left,alpha_top,alpha_right,alpha_bottom");
-                frame = 0; airFrames.Clear(); poses.Clear(); touched = false; landedAt = idleAt = -1;
+                frame = 0; airFrames.Clear(); snackFrames.Clear(); poses.Clear(); touched = false; landedAt = idleAt = -1; gamePhase = 0;
                 area = (Rect)Invoke(buddy, "AreaAtCurrentPosition");
                 floor = Math.Max(area.Top, area.Bottom - buddy.Height);
                 buddy.Left = area.Left + Math.Max(0, (area.Width - buddy.Width) / 2);
-                buddy.Top = scenario == 0 ? Math.Max(area.Top, floor - 300) : area.Top;
+                buddy.Top = scenario == 2 ? floor : (scenario == 0 ? Math.Max(area.Top, floor - 300) : area.Top);
                 previousTop = buddy.Top;
-                Assert(floor - buddy.Top >= 100, "Runner display too short for this visual case.");
                 clock.Restart();
+                if (scenario == 2)
+                {
+                    // Keep real WPF/controller behavior, supplying only a
+                    // deterministic process observation for the test.
+                    Set(controller, "nextGameCheck", double.MaxValue);
+                    simulatedGame = Create(assembly, "GameProcess", 12345, "VALORANT-Win64-Shipping", "");
+                    Invoke(controller, "ApplyGamingObservation", (double)Property(controller, "Now"), simulatedGame, false);
+                    return;
+                }
+                Assert(floor - buddy.Top >= 100, "Runner display too short for this visual case.");
                 // Invoke the same release callback used by the captured mouse
                 // in the production window. Case 2 injects rapid upward motion.
                 Invoke(controller, "BeginDrop", 0.0, scenario == 0 ? 0.0 : -1150.0);
@@ -90,11 +101,34 @@ internal static class VisualRegression
                 try
                 {
                     double seconds = clock.Elapsed.TotalSeconds;
+                    if (scenario == 2)
+                    {
+                        double now = (double)Property(controller, "Now");
+                        if (gamePhase == 0 && seconds >= 0.7)
+                        {
+                            // Condense the waiting period in the visual preview;
+                            // the full five-second debounce is covered by tests.
+                            Invoke(controller, "ApplyGamingObservation", now - 5.1, null, true);
+                            Invoke(controller, "ApplyGamingObservation", now, null, true);
+                            gamePhase = 1;
+                        }
+                        if (gamePhase == 1 && seconds >= 3.6)
+                        {
+                            Invoke(controller, "ApplyGamingObservation", now, simulatedGame, true);
+                            gamePhase = 2;
+                        }
+                        if (gamePhase == 2 && seconds >= 4.5)
+                        {
+                            Invoke(controller, "ApplyGamingObservation", now, null, false);
+                            gamePhase = 3;
+                        }
+                    }
                     bool airborne = (bool)Property(physics, "Airborne");
                     bool landing = (bool)Property(physics, "Landing");
                     string pose = Convert.ToString(Field(buddy, "displayed"), CultureInfo.InvariantCulture);
                     poses.Add(pose);
                     if (pose == "Fall") airFrames.Add(Field(buddy, "displayedFrame"));
+                    if (pose == "Snack") snackFrames.Add(Field(buddy, "displayedFrame"));
                     Assert(buddy.Top >= previousTop - 0.8, "Plain fall moved upward.");
                     Assert(buddy.Top <= floor + 0.8, "Window crossed the floor.");
                     previousTop = buddy.Top;
@@ -139,6 +173,17 @@ internal static class VisualRegression
                         airborne.ToString(), landing.ToString(), count.ToString(), l.ToString(), t.ToString(), r.ToString(), b.ToString() }));
                     frame++;
                     if (seconds < times[scenario]) return;
+                    if (scenario == 2)
+                    {
+                        Assert(poses.Contains("Gaming") && poses.Contains("Snack"), "Gaming and snack poses not displayed.");
+                        Assert(snackFrames.Count == 4, "Not all four snack artwork frames appeared.");
+                        Assert(poses.Contains("Idle") || poses.Contains("Sleep"), "Normal pose not restored after game exit.");
+                        Assert(Convert.ToString(Property(Field(controller, "gaming"), "State"), CultureInfo.InvariantCulture) == "Normal",
+                            "Game session did not return to Normal.");
+                        Console.WriteLine("Smart gaming: four snack frames, gaming, resumed gaming, restored normal mode.");
+                        startCase();
+                        return;
+                    }
                     Assert(touched && !(bool)Property(physics, "Active"), "Drop did not finish.");
                     Assert(airFrames.Count == 4, "Not all four real airborne artwork frames were displayed: " + airFrames.Count);
                     Assert(poses.Contains("Land") && poses.Contains("Recover") && poses.Contains("Idle"), "Landing/recovery/idle sequence incomplete.");

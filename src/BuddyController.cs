@@ -25,6 +25,9 @@ namespace Sob7iBuddy
         private readonly Stopwatch clock = Stopwatch.StartNew();
         private readonly Random random = new Random();
         private readonly DropPhysics drop = new DropPhysics();
+        private readonly GamingSession gaming = new GamingSession();
+        private double nextGameCheck, gameAnimationStart;
+        private readonly Forms.ToolStripMenuItem smartGamingItem, removeGamesMenu;
         private static readonly TimeSpan NormalTick = TimeSpan.FromMilliseconds(50);
         private static readonly TimeSpan FallingTick = TimeSpan.FromMilliseconds(16);
         private readonly Forms.ToolStripMenuItem visibilityItem, walkItem, topItem, fullscreenItem, pauseItem, throwItem;
@@ -69,7 +72,20 @@ namespace Sob7iBuddy
             walkItem = Item("Auto walk", delegate { settings.AutoWalk = !settings.AutoWalk; walking = false; ScheduleWalk(); Save(); });
             throwItem = Item("Throw momentum", delegate { settings.ThrowMomentum = !settings.ThrowMomentum; Save(); });
             topItem = Item("Always on top", delegate { settings.Topmost = !settings.Topmost; buddy.Topmost = settings.Topmost; Save(); });
-            fullscreenItem = Item("Hide in fullscreen games", delegate { settings.HideInFullscreen = !settings.HideInFullscreen; fullscreenHidden = false; nextFullscreenCheck = 0; UpdateVisibility(); Save(); });
+            fullscreenItem = Item("Hide in fullscreen on this monitor", delegate { settings.HideInFullscreen = !settings.HideInFullscreen; fullscreenHidden = false; nextFullscreenCheck = 0; UpdateVisibility(); Save(); });
+            smartGamingItem = Item("Smart Gaming Mode", delegate
+            {
+                settings.SmartGaming = !settings.SmartGaming;
+                gaming.Reset();
+                nextGameCheck = 0;
+                gameAnimationStart = Now;
+                walking = false;
+                ScheduleWalk();
+                Save();
+            });
+            Item("Add game executable...", AddCustomGame);
+            removeGamesMenu = new Forms.ToolStripMenuItem("Remove custom game");
+            menu.Items.Add(removeGamesMenu);
             var sizeMenu = new Forms.ToolStripMenuItem("Size");
             for (int i = 0; i < sizes.Length; i++)
             {
@@ -90,6 +106,7 @@ namespace Sob7iBuddy
             var mode = new Forms.ToolStripMenuItem("Mood / action");
             AddAction(mode, "Automatic", null);
             AddAction(mode, "Gaming", Pose.Gaming);
+            AddAction(mode, "Snack break", Pose.Snack);
             AddAction(mode, "Sleep", Pose.Sleep);
             AddAction(mode, "Angry", Pose.Angry);
             AddAction(mode, "Celebrate", Pose.Celebrate);
@@ -141,10 +158,55 @@ namespace Sob7iBuddy
             item.Click += delegate
             {
                 walking = false; paused = false; reaction = null; manualPose = pose;
+                gameAnimationStart = Now;
                 if (pose == Pose.Celebrate || pose == Pose.Angry) { manualPose = null; SetReaction(pose.Value, 3); }
                 ScheduleWalk();
             };
             parent.DropDownItems.Add(item);
+        }
+
+        private void AddCustomGame()
+        {
+            // Register the actual game EXE (not a launcher). Only its filename
+            // is saved, so the portable setting still works on another PC.
+            using (var picker = new Forms.OpenFileDialog
+            {
+                Title = "Choose the actual game executable",
+                Filter = "Game executable (*.exe)|*.exe",
+                CheckFileExists = true,
+                Multiselect = false,
+                RestoreDirectory = true
+            })
+            {
+                if (picker.ShowDialog() != Forms.DialogResult.OK) return;
+                string name = GameRecognition.Normalize(picker.FileName);
+                if (!GameRecognition.ValidCustomName(name)) return;
+                settings.CustomGames.Add(name);
+                nextGameCheck = 0;
+                Save();
+                Notify("Game added", name + " will activate Smart Gaming Mode when focused.");
+            }
+        }
+
+        private void RefreshCustomGames()
+        {
+            removeGamesMenu.DropDownItems.Clear();
+            var names = new System.Collections.Generic.List<string>(settings.CustomGames);
+            names.Sort(StringComparer.OrdinalIgnoreCase);
+            foreach (string name in names)
+            {
+                string selected = name;
+                var item = new Forms.ToolStripMenuItem(selected);
+                item.Click += delegate
+                {
+                    settings.CustomGames.Remove(selected);
+                    gaming.Reset();
+                    nextGameCheck = 0;
+                    Save();
+                };
+                removeGamesMenu.DropDownItems.Add(item);
+            }
+            removeGamesMenu.Enabled = names.Count > 0;
         }
 
         private void RefreshMenu()
@@ -154,6 +216,8 @@ namespace Sob7iBuddy
             pauseItem.Checked = paused;
             walkItem.Checked = settings.AutoWalk;
             throwItem.Checked = settings.ThrowMomentum;
+            smartGamingItem.Checked = settings.SmartGaming;
+            RefreshCustomGames();
             topItem.Checked = settings.Topmost;
             fullscreenItem.Checked = settings.HideInFullscreen;
             autoUpdateItem.Checked = settings.AutoUpdate;
@@ -275,12 +339,39 @@ namespace Sob7iBuddy
             }
         }
 
+        private void ApplyGamingObservation(double now, GameProcess foreground, bool trackedGameRunning)
+        {
+            GamingState before = gaming.State;
+            GamingState after = gaming.Observe(now, foreground, trackedGameRunning, settings.CustomGames);
+            if (before != after)
+            {
+                gameAnimationStart = now;
+                walking = false;
+                if (after == GamingState.Normal) ScheduleWalk();
+            }
+        }
+
+        private void PollGaming(double now)
+        {
+            if (now < nextGameCheck) return;
+            nextGameCheck = now + 0.5;
+            if (!settings.SmartGaming)
+            {
+                if (gaming.State != GamingState.Normal) gaming.Reset();
+                return;
+            }
+            GameProcess foreground = Native.ForegroundProcess(buddy.Handle);
+            ApplyGamingObservation(now, foreground, Native.GameStillRunning(gaming.CurrentGame));
+        }
+
         private void Tick(object sender, EventArgs e)
         {
             double now = Now, dt = Math.Min(0.12, Math.Max(0, now - lastFrame));
             lastFrame = now;
             if (settings.AutoUpdate && updater.Configured && !updateRunning && now >= nextUpdateCheck)
                 CheckUpdates(false);
+            // Keep tracking games even while the buddy is hidden in fullscreen.
+            PollGaming(now);
             if (now >= nextFullscreenCheck)
             {
                 nextFullscreenCheck = now + 0.75;
@@ -310,6 +401,12 @@ namespace Sob7iBuddy
             else if (paused) pose = manualPose ?? Pose.Idle;
             else if (reaction.HasValue && now < reactionEnd) pose = reaction.Value;
             else if (manualPose.HasValue) { reaction = null; pose = manualPose.Value; }
+            else if (settings.SmartGaming && gaming.State != GamingState.Normal)
+            {
+                walking = false;
+                reaction = null;
+                pose = gaming.State == GamingState.Break ? Pose.Snack : Pose.Gaming;
+            }
             else if (Native.SystemIdle.TotalSeconds >= 75) { walking = false; pose = Pose.Sleep; }
             else
             {
@@ -343,6 +440,8 @@ namespace Sob7iBuddy
             }
             double phase = paused && !buddy.IsDragging && !drop.Active
                 ? 0 : (pose == Pose.Celebrate ? Math.Max(0, now - reactionStart) : now);
+            if ((pose == Pose.Gaming || pose == Pose.Snack) && !paused)
+                phase = Math.Max(0, now - gameAnimationStart);
             if (pose == Pose.Fall) phase = drop.AirElapsed;
             if (pose == Pose.Land || pose == Pose.Recover) phase = drop.LandingElapsed;
             buddy.Display(pose, phase, direction,

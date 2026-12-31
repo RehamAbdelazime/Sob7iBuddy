@@ -105,8 +105,21 @@ namespace Sob7iBuddy
             bool walking = pose == Pose.WalkA || pose == Pose.WalkB;
             bool flip = walking && ((pose == Pose.WalkA && direction > 0) || (pose == Pose.WalkB && direction < 0));
             double sx = flip ? -1 : 1, sy = 1, angle = 0, offset = 0;
-            if (pose == Pose.Idle || pose == Pose.Sleep || pose == Pose.Gaming)
+            if (pose == Pose.Idle || pose == Pose.Sleep || pose == Pose.Gaming || pose == Pose.Snack)
                 sy = 1 + 0.018 * Math.Sin(phase * 2.5);
+            if (pose == Pose.Gaming)
+            {
+                // Subtle concentration motion with feet still planted.
+                angle = 1.4 * Math.Sin(phase * 4.0);
+                sy = 1 + 0.015 * Math.Sin(phase * 3.5);
+            }
+            if (pose == Pose.Snack)
+            {
+                // The four drawings do the reach/bite/chew. A tiny final
+                // squash gives the chewing frame some continuous movement.
+                if (GamingSession.SnackFrame(phase) == 3)
+                    sy = 1 + 0.012 * Math.Sin(phase * 19);
+            }
             if (walking) offset = -3 * Math.Abs(Math.Sin(phase * 12));
             if (pose == Pose.Celebrate)
             {
@@ -144,7 +157,7 @@ namespace Sob7iBuddy
         // taskbar when a wide pose is selected.
         private void FitSprite(Pose pose, BitmapSource bitmap)
         {
-            double targetHeight = spriteHeight * ((pose == Pose.Sleep || pose == Pose.Gaming) ? 0.72 : 1);
+            double targetHeight = spriteHeight * ((pose == Pose.Sleep || pose == Pose.Gaming || pose == Pose.Snack) ? 0.72 : 1);
             double aspect = (double)bitmap.PixelWidth / bitmap.PixelHeight;
             double actualHeight = Math.Min(targetHeight, (Width - 12) / aspect);
             character.Width = actualHeight * aspect;

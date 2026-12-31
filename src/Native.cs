@@ -1,4 +1,7 @@
 using System;
+using System.Diagnostics;
+using System.ComponentModel;
+using System.Security;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
@@ -24,6 +27,14 @@ namespace Sob7iBuddy
         private static extern bool GetLastInputInfo(ref LASTINPUTINFO input);
         [DllImport("user32.dll")]
         private static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr OpenProcess(uint desiredAccess, bool inheritHandle, uint processId);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool QueryFullProcessImageName(IntPtr process, int flags, StringBuilder path, ref int size);
+        [DllImport("kernel32.dll")]
+        private static extern bool CloseHandle(IntPtr handle);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern int GetClassName(IntPtr hwnd, StringBuilder name, int maxCount);
         [DllImport("user32.dll")]
@@ -52,6 +63,60 @@ namespace Sob7iBuddy
             }
         }
 
+        // Read only process identity and executable location using the minimum
+        // query-only Windows permission. Never inject or inspect game memory.
+        public static GameProcess ForegroundProcess(IntPtr ownWindow)
+        {
+            IntPtr fg = GetForegroundWindow();
+            if (fg == IntPtr.Zero || fg == ownWindow) return null;
+            uint pid;
+            GetWindowThreadProcessId(fg, out pid);
+            if (pid == 0) return null;
+            try
+            {
+                using (var process = Process.GetProcessById((int)pid))
+                {
+                    string name = process.ProcessName;
+                    string path = "";
+                    const uint queryLimited = 0x1000;
+                    IntPtr handle = OpenProcess(queryLimited, false, pid);
+                    if (handle != IntPtr.Zero)
+                    {
+                        try
+                        {
+                            var buffer = new StringBuilder(2048);
+                            int length = buffer.Capacity;
+                            if (QueryFullProcessImageName(handle, 0, buffer, ref length)) path = buffer.ToString();
+                        }
+                        finally { CloseHandle(handle); }
+                    }
+                    return new GameProcess((int)pid, name, path);
+                }
+            }
+            catch (ArgumentException) { return null; }
+            catch (InvalidOperationException) { return null; }
+            catch (Win32Exception) { return null; }
+            catch (SecurityException) { return null; }
+        }
+
+        public static bool GameStillRunning(GameProcess game)
+        {
+            if (game == null) return false;
+            try
+            {
+                using (var process = Process.GetProcessById(game.Id))
+                {
+                    return string.Equals(GameRecognition.Normalize(process.ProcessName), game.Name, StringComparison.OrdinalIgnoreCase);
+                }
+            }
+            catch (ArgumentException) { return false; }
+            catch (InvalidOperationException) { return false; }
+            // A protected game can temporarily refuse identity queries.
+            // Keep its last known state until Windows confirms it is gone.
+            catch (Win32Exception) { return true; }
+            catch (SecurityException) { return true; }
+        }
+
         public static bool ForegroundIsFullscreen(IntPtr ownWindow)
         {
             var fg = GetForegroundWindow();
@@ -62,7 +127,10 @@ namespace Sob7iBuddy
             if (cls == "Progman" || cls == "WorkerW" || cls == "Shell_TrayWnd" || cls == "Shell_SecondaryTrayWnd") return false;
             RECT r;
             if (!GetWindowRect(fg, out r)) return false;
-            var screen = Forms.Screen.FromHandle(fg).Bounds;
+            var foregroundScreen = Forms.Screen.FromHandle(fg);
+            if (ownWindow != IntPtr.Zero && !string.Equals(foregroundScreen.DeviceName,
+                Forms.Screen.FromHandle(ownWindow).DeviceName, StringComparison.OrdinalIgnoreCase)) return false;
+            var screen = foregroundScreen.Bounds;
             return r.left <= screen.Left + 2 && r.top <= screen.Top + 2
                 && r.right >= screen.Right - 2 && r.bottom >= screen.Bottom - 2;
         }
