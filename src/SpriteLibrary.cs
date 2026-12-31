@@ -13,7 +13,7 @@ namespace Sob7iBuddy
     {
         private readonly Dictionary<Pose, BitmapSource> sprites = new Dictionary<Pose, BitmapSource>();
         private readonly BitmapSource celebrateHigh;
-        private readonly BitmapSource fallAlt;
+        private readonly BitmapSource[] airFrames;
 
         public SpriteLibrary()
         {
@@ -43,8 +43,8 @@ namespace Sob7iBuddy
             var shared = new Int32Rect(left, top, right-left, bottom-top);
             sprites[Pose.Celebrate] = Crop(low, shared);
             celebrateHigh = Crop(high, shared);
-            // All four poses share a crop and scale: the crouch stays
-            // shorter, rather than being stretched to standing height.
+            // Landing and recovery share the original canvas/baseline so
+            // the crouch stays shorter and both poses keep their feet grounded.
             BitmapSource physics = Load("Sob7iBuddy.Assets.physics.png");
             int pw = physics.PixelWidth / 2, ph = physics.PixelHeight / 2;
             var frames = new BitmapSource[4];
@@ -59,10 +59,10 @@ namespace Sob7iBuddy
                 pb = Math.Max(pb, bounds.Y + bounds.Height);
             }
             Int32Rect physicsCrop = new Int32Rect(pl, pt, pr - pl, pb - pt);
-            sprites[Pose.Fall] = Crop(frames[0], physicsCrop);
-            fallAlt = Crop(frames[1], physicsCrop);
             sprites[Pose.Land] = Crop(frames[2], physicsCrop);
             sprites[Pose.Recover] = Crop(frames[3], physicsCrop);
+            airFrames = LoadAirFrames();
+            sprites[Pose.Fall] = airFrames[0];
         }
 
         public BitmapSource this[Pose pose] { get { return sprites[pose]; } }
@@ -76,8 +76,47 @@ namespace Sob7iBuddy
         public BitmapSource Frame(Pose pose, double phase)
         {
             if (pose == Pose.Celebrate && CheerLift(phase) >= 0.5) return celebrateHigh;
-            if (pose == Pose.Fall && (int)(Math.Max(0, phase) * 10) % 2 == 1) return fallAlt;
+            if (pose == Pose.Fall) return airFrames[FallAnimation.FrameIndex(phase)];
             return sprites[pose];
+        }
+
+        private static BitmapSource[] LoadAirFrames()
+        {
+            BitmapSource sheet = Load("Sob7iBuddy.Assets.airborne.png");
+            // The four original illustrations have a clean row gutter at y=628
+            // (out of 1247). Use that gutter rather than cutting off a shoe.
+            int midX = sheet.PixelWidth / 2;
+            int midY = 628;
+            var trimmed = new BitmapSource[FallAnimation.FrameCount];
+            int w = 0, h = 0;
+            for (int i = 0; i < trimmed.Length; i++)
+            {
+                int x = i % 2 == 0 ? 0 : midX;
+                int y = i / 2 == 0 ? 0 : midY;
+                int width = i % 2 == 0 ? midX : sheet.PixelWidth - midX;
+                int height = i / 2 == 0 ? midY : sheet.PixelHeight - midY;
+                trimmed[i] = Trim(new CroppedBitmap(sheet, new Int32Rect(x, y, width, height)));
+                w = Math.Max(w, trimmed[i].PixelWidth);
+                h = Math.Max(h, trimmed[i].PixelHeight);
+            }
+
+            // Normalize onto an identically sized transparent canvas without
+            // rescaling each drawing. The tucked-knee frame therefore remains
+            // compact and the longer frames do not jitter in size or center.
+            var result = new BitmapSource[trimmed.Length];
+            for (int i = 0; i < result.Length; i++)
+            {
+                BitmapSource sprite = trimmed[i];
+                var drawing = new DrawingVisual();
+                using (DrawingContext dc = drawing.RenderOpen())
+                    dc.DrawImage(sprite, new Rect((w - sprite.PixelWidth) / 2.0,
+                        (h - sprite.PixelHeight) / 2.0, sprite.PixelWidth, sprite.PixelHeight));
+                var canvas = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+                canvas.Render(drawing);
+                canvas.Freeze();
+                result[i] = canvas;
+            }
+            return result;
         }
 
         private static BitmapSource Load(string resource)

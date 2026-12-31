@@ -49,6 +49,8 @@ namespace Sob7iBuddy
                 walking = false;
                 reaction = null;
                 manualPose = null;
+                buddy.Display(Pose.Drag, 0, direction, buddy.DragVelocityX);
+                if (timer != null) timer.Interval = FallingTick;
             };
             buddy.DragEnded += BeginDrop;
             buddy.Tapped += React;
@@ -222,7 +224,7 @@ namespace Sob7iBuddy
         private Pose DropPose()
         {
             if (drop.Airborne) return Pose.Fall;
-            if (drop.Landing) return drop.LandingElapsed < 0.15 ? Pose.Land : Pose.Recover;
+            if (drop.Landing) return drop.LandingElapsed < DropPhysics.ImpactDuration ? Pose.Land : Pose.Recover;
             return Pose.Idle;
         }
 
@@ -286,7 +288,7 @@ namespace Sob7iBuddy
                 if (suppress != fullscreenHidden) { fullscreenHidden = suppress; UpdateVisibility(); }
             }
             if (!buddy.IsVisible) return;
-            TimeSpan interval = drop.Active ? FallingTick : NormalTick;
+            TimeSpan interval = drop.Active || buddy.IsDragging ? FallingTick : NormalTick;
             if (timer.Interval != interval) timer.Interval = interval;
             Pose pose = Pose.Idle;
             // Dragging and gravity take precedence over moods and animation pause.

@@ -54,14 +54,47 @@ namespace Sob7iBuddy
         }
     }
 
+    // Animation timing is a pure function of elapsed time, independent
+    // of the dispatcher rate, so it remains testable without WPF.
+    internal static class FallAnimation
+    {
+        public const double FrameDuration = 0.13;
+        public const int FrameCount = 4;
+
+        public static int FrameIndex(double elapsed)
+        {
+            return (int)(Math.Max(0, elapsed) / FrameDuration) % FrameCount;
+        }
+
+        public static double AirAngle(double elapsed, double velocityX)
+        {
+            double lean = Math.Max(-9, Math.Min(9, velocityX / 95));
+            double swing = 22 * Math.Sin(elapsed * 2 * Math.PI / 0.68);
+            return Math.Max(-26, Math.Min(26, lean + swing));
+        }
+
+        public static double ImpactSquash(double elapsed, double impactSpeed)
+        {
+            double strength = Math.Max(0.35, Math.Min(1, impactSpeed / 750));
+            double t = Math.Max(0, Math.Min(1, elapsed / DropPhysics.ImpactDuration));
+            return strength * (1 - t * t);
+        }
+    }
+
     internal sealed class DropPhysics
     {
-        private const double Gravity = 1750.0;
+        // Deliberately stylized gravity gives the sprite time to perform
+        // its flail cycle, even when dropped from a modest height.
+        private const double Gravity = 850.0;
+        public const double MaxFallSpeed = 850.0;
+        public const double MaxDownwardReleaseSpeed = 260.0;
+        private const double CeilingReleaseBuffer = 42.0;
         private const double WallRestitution = 0.48;
         private const double CeilingRestitution = 0.32;
         private const double AirDrag = 0.65;
         private const double GroundFriction = 11.0;
-        public const double LandingDuration = 0.32;
+        public const double ImpactDuration = 0.26;
+        public const double LandingDuration = 0.88;
 
         public bool Airborne { get; private set; }
         public bool Landing { get; private set; }
@@ -91,7 +124,11 @@ namespace Sob7iBuddy
             Left = Clamp(left, area.Left, area.Right);
             Top = Clamp(top, area.Ceiling, area.Floor);
             VelocityX = ClampSpeed(vx, 1500);
-            VelocityY = ClampSpeed(vy, 1150);
+            VelocityY = Math.Min(MaxDownwardReleaseSpeed, ClampSpeed(vy, 850));
+            // Lifting the mascot right to the top edge and immediately
+            // letting go must start a normal fall, not an instant ceiling ricochet.
+            if (VelocityY < 0 && Top - area.Ceiling <= CeilingReleaseBuffer)
+                VelocityY = 0;
             AirElapsed = LandingElapsed = ImpactSpeed = 0;
             bool hasRoom = area.Floor - area.Ceiling > 0.2;
             Airborne = hasRoom && (area.Floor - Top > 0.2 || VelocityY < -45);
@@ -166,8 +203,9 @@ namespace Sob7iBuddy
                     }
                     // A ceiling moved by Windows must not leave the sprite outside.
                     Top = Clamp(Top, area.Ceiling, area.Floor);
-                    Top += VelocityY * h + 0.5 * Gravity * h * h;
-                    VelocityY = Math.Min(2000, VelocityY + Gravity * h);
+                    double nextVelocityY = Math.Min(MaxFallSpeed, VelocityY + Gravity * h);
+                    Top += (VelocityY + nextVelocityY) * 0.5 * h;
+                    VelocityY = nextVelocityY;
                     if (Top <= area.Ceiling)
                     {
                         Top = area.Ceiling;
@@ -181,6 +219,7 @@ namespace Sob7iBuddy
                     Top = area.Floor;
                     MoveX(h, area, false);
                     VelocityX *= Math.Exp(-GroundFriction * h);
+                    if (Math.Abs(VelocityX) < 12) VelocityX = 0;
                     LandingElapsed += h;
                     if (LandingElapsed >= LandingDuration) Cancel();
                 }

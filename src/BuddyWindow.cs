@@ -85,7 +85,8 @@ namespace Sob7iBuddy
         {
             if (spriteHeight != 0 && !double.IsNaN(Top)) Top += spriteHeight - height;
             spriteHeight = height;
-            Width = height * 1.45;
+            // Extra space for the comic in-air rocking without clipping arms/hair.
+            Width = height * 1.75;
             Height = height + Math.Max(22, Math.Ceiling(height * 0.18));
             if (displayed.HasValue && displayedFrame != null) FitSprite(displayed.Value, displayedFrame);
             if (IsLoaded) ClampToCurrentScreen();
@@ -114,15 +115,26 @@ namespace Sob7iBuddy
             if (pose == Pose.Angry) angle = 2 * Math.Sin(phase * 25);
             if (pose == Pose.Drag) angle = Math.Max(-13, Math.Min(13, motionX / 110)) + 2 * Math.Sin(phase * 7);
             if (pose == Pose.Fall)
-                angle = Math.Max(-14, Math.Min(14, motionX / 85)) + 3 * Math.Sin(phase * 16);
+            {
+                angle = FallAnimation.AirAngle(phase, motionX);
+                // Squash/stretch and rocking are continuous between sprite frames.
+                double stretch = 0.05 * Math.Sin(phase * 2 * Math.PI / 0.52);
+                sx = 1 - stretch;
+                sy = 1 + stretch;
+            }
             if (pose == Pose.Land)
             {
-                double strength = Math.Min(1, Math.Max(0.25, impactSpeed / 1250.0));
-                double squash = Math.Max(0, 1.0 - phase / 0.15) * strength;
-                sx = 1 + 0.12 * squash;
-                sy = 1 - 0.13 * squash;
+                double squash = FallAnimation.ImpactSquash(phase, impactSpeed);
+                sx = 1 + 0.17 * squash;
+                sy = 1 - 0.17 * squash;
             }
-            if (pose == Pose.Recover) sx = 1 + 0.02 * Math.Sin(phase * 27);
+            if (pose == Pose.Recover)
+            {
+                double t = Math.Max(0, phase - DropPhysics.ImpactDuration);
+                double wobble = Math.Exp(-4.5 * t) * Math.Sin(t * 20);
+                sx = 1 + 0.06 * wobble;
+                sy = 1 - 0.03 * wobble;
+            }
             scale.ScaleX = sx; scale.ScaleY = sy;
             rotation.Angle = angle; shift.Y = offset;
         }
@@ -222,7 +234,13 @@ namespace Sob7iBuddy
         {
             if (!pressed) return;
             if (e.LeftButton != MouseButtonState.Pressed) { FinishPointer(false); return; }
-            Point cursor = CursorDip();
+            UpdatePointerPosition(CursorDip());
+        }
+
+        // Reuse the final mouse-up coordinate: fast lift/release may occur
+        // before Windows delivers another mouse-move event.
+        private void UpdatePointerPosition(Point cursor)
+        {
             throwTracker.Add(pointerClock.Elapsed.TotalSeconds, cursor.X, cursor.Y);
             Vector delta = cursor - downCursor;
             if (!dragging && delta.Length >= 5)
@@ -234,12 +252,16 @@ namespace Sob7iBuddy
             {
                 Left = downWindow.X + delta.X;
                 Top = downWindow.Y + delta.Y;
+                // Keep the whole mascot within the pointer's monitor as it is
+                // held, including grabs all the way to the top of the screen.
+                Clamp(ToDip(Forms.Screen.FromPoint(Forms.Cursor.Position).WorkingArea));
             }
         }
 
         private void OnMouseUp(object sender, MouseButtonEventArgs e)
         {
             if (!pressed) return;
+            UpdatePointerPosition(CursorDip());
             FinishPointer(true);
             e.Handled = true;
         }

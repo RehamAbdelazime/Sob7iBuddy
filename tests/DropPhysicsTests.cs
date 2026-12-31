@@ -41,7 +41,7 @@ namespace Sob7iBuddy
                 Assert(p.Landing && p.Top == Area.Floor && p.VelocityY == 0 &&
                     p.ImpactSpeed > 0, "Contact immediately selects grounded impact pose");
                 double landedElapsed = p.LandingElapsed;
-                for (int i = 0; i < 22 && p.Active; i++)
+                for (int i = 0; i < 60 && p.Active; i++)
                 {
                     p.Step(0.016, Area);
                     Assert(p.Top == Area.Floor && !p.Airborne, "Landing remains grounded");
@@ -65,7 +65,8 @@ namespace Sob7iBuddy
                 p.Step(0.1, Area);
                 Assert(p.Top < Area.Floor && p.VelocityY < 0, "Upward momentum");
                 Settle(p, Area);
-                p.Begin(450, 20, Area, 0, -1000);
+                p.Begin(450, 100, Area, 0, -1000);
+                p.Step(0.1, Area);
                 p.Step(0.1, Area);
                 Assert(p.Top >= 0 && p.VelocityY > 0, "Ceiling rebounds downward");
                 Settle(p, Area);
@@ -99,6 +100,57 @@ namespace Sob7iBuddy
                 p.Step(0.1, narrow);
                 Assert(p.Left == 5 && p.Top == 10 && !p.Airborne, "Degenerate monitor clamps safely");
                 Settle(p, narrow);
+
+                // Short recording-style drop: approximately 300 DIP of travel.
+                // It must visibly complete at least one full four-frame cycle.
+                p.Begin(450, 400, Area, 0, 0);
+                bool[] frames = new bool[FallAnimation.FrameCount];
+                double airTime = 0;
+                while (p.Airborne)
+                {
+                    frames[FallAnimation.FrameIndex(p.AirElapsed)] = true;
+                    p.Step(0.016, Area);
+                    airTime += 0.016;
+                    Assert(p.VelocityY <= DropPhysics.MaxFallSpeed, "Terminal speed capped");
+                }
+                Assert(airTime >= 0.8 && airTime <= 1.2, "300 DIP drop lasts long enough to read");
+                foreach (bool visible in frames) Assert(visible, "Every flail frame appears in a normal fall");
+                Assert(p.Top == Area.Floor && p.Landing, "Readable drop still lands precisely");
+                Settle(p, Area);
+
+                // Grab, lift to top and release immediately: upward pointer
+                // momentum from lifting is not a ceiling impact.
+                p.Begin(450, -120, Area, 0, -1150);
+                Assert(p.Airborne && p.Top == Area.Ceiling && p.VelocityY == 0,
+                    "Instant release at top starts from rest");
+                double topBefore = p.Top;
+                double elapsed = 0;
+                while (p.Airborne)
+                {
+                    p.Step(0.016, Area);
+                    elapsed += 0.016;
+                    Assert(p.Top >= topBefore && p.VelocityY <= DropPhysics.MaxFallSpeed,
+                        "High drop moves down monotonically with capped speed");
+                    topBefore = p.Top;
+                }
+                Assert(elapsed >= 1.1 && elapsed <= 1.6, "Top-to-ground fall has readable duration");
+                Settle(p, Area);
+
+                p.Begin(450, 400, Area, 0, 1150);
+                Assert(p.VelocityY == DropPhysics.MaxDownwardReleaseSpeed, "Fast down flick not instantaneous");
+                Settle(p, Area);
+                Assert(FallAnimation.FrameIndex(0) == 0 &&
+                    FallAnimation.FrameIndex(0.14) == 1 &&
+                    FallAnimation.FrameIndex(0.27) == 2 &&
+                    FallAnimation.FrameIndex(0.40) == 3 &&
+                    FallAnimation.FrameIndex(0.53) == 0, "Four frame loop timing");
+                Assert(FallAnimation.AirAngle(0.17, 0) > 20 &&
+                    FallAnimation.AirAngle(0.51, 0) < -20, "Wide continuous rocking");
+                Assert(FallAnimation.ImpactSquash(0, 850) > 0.9 &&
+                    FallAnimation.ImpactSquash(DropPhysics.ImpactDuration, 850) == 0,
+                    "Grounded impact squash eases out");
+                Assert(DropPhysics.LandingDuration - DropPhysics.ImpactDuration >= 0.5,
+                    "Recovery pose has time to be seen");
 
                 var tracker = new ThrowTracker();
                 tracker.Reset(0, 0, 0);

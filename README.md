@@ -1,4 +1,4 @@
-# Sob7i Buddy — v0.3.2
+# Sob7i Buddy — v0.3.3
 
 A little animated Windows desktop companion for Sob7i El Geel. It stands on the taskbar, walks, sleeps, plays, cheers, reacts, and can be picked up and dropped. It lives in the system tray, not the taskbar or Alt+Tab.
 
@@ -13,7 +13,7 @@ Once the first signed release is published, download [**Sob7iBuddy.exe**](https:
 - Updates require a writable folder and the official GitHub release feed. Failed checks never stop the buddy. The current EXE is backed up as `.sob7i-update\previous.exe`; settings are not replaced.
 
 ## Controls
-- Drag with the left mouse button; release to fall, or flick and release to throw. Sob7i flails, carries your throw momentum, rebounds against the screen edges and ceiling, and crouches on first contact with the taskbar before recovering. The landing never bounces upward.
+- Drag with the left mouse button; release to fall, or flick and release to throw. Sob7i has a four-frame flail cycle with continuous rocking and gentle squash/stretch, a capped falling speed, and an expressive, longer grounded landing. Side throws retain momentum; a quick release at the top edge starts falling from rest instead of bouncing off the ceiling. Sob7i stays within the work area while held and crouches on first contact with the taskbar before recovering. The landing never bounces upward.
 - Toggle **Throw momentum** in the tray to return to gravity-only drops.
 - Click once to cheer with both fists. Rapid clicks make the buddy angry.
 - Right-click the buddy or tray icon for controls. Double-click the tray icon to show/hide.
@@ -29,7 +29,7 @@ Run `Test-Physics.cmd` and `Test-Updates.cmd` from Command Prompt. Physics tests
 1. Make this repository Public so end users can download without credentials.
 2. On your own Windows PC, run **Create-Signing-Key.cmd** once. It generates an RSA private key outside the repo at `%USERPROFILE%\.sob7i-buddy-signing\private-key.xml`. Back this up securely. Do not commit it, send it in chat, or regenerate it for an established channel.
 3. In the repository's **Settings > Secrets and variables > Actions**, create the secret **SOB7I_SIGNING_KEY_XML** or edit the existing secret. Run **Copy-Signing-Key.cmd** to copy a validated single-line Base64 representation of the original key to the clipboard, then paste it into the secret. Raw XML is also accepted, but Base64 is recommended to avoid copy/paste damage. Clear the clipboard afterwards. Never put it in a source file. Enable GitHub Actions if required.
-4. Open **Actions > Signed Windows release > Run workflow**, select main, and run it. Alternatively push a new tag matching `src/AssemblyInfo.cs` (currently `v0.3.2`). The workflow builds on Windows, runs tests, embeds the public key and signs a version/hash/size manifest, then publishes only the EXE in Releases and separately publishes an atomic signed manifest to the update-feed branch. GitHub automatically adds its own source-code archive links; users ignore those. Subsequent runs with a new assembly version publish updates in the same way. Bump the AssemblyInfo and app manifest versions before each tag, with a zero fourth segment.
+4. Open **Actions > Signed Windows release > Run workflow**, select main, and run it. Alternatively push a new tag matching `src/AssemblyInfo.cs` (currently `v0.3.3`). The workflow builds on Windows, runs tests, embeds the public key and signs a version/hash/size manifest, then publishes only the EXE in Releases and separately publishes an atomic signed manifest to the update-feed branch. GitHub automatically adds its own source-code archive links; users ignore those. Subsequent runs with a new assembly version publish updates in the same way. Bump the AssemblyInfo and app manifest versions before each tag, with a zero fourth segment.
 
 For an offline maintainer build, run `Release-Tools/Build-SignedRelease.ps1` on Windows with the same private key. It creates the EXE and an updater metadata envelope in `dist\v<version>`. Publish the EXE to a matching release and update the feed with latest.txt; use the workflow to do both automatically.
 
