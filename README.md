@@ -1,0 +1,38 @@
+# Sob7i Buddy — v0.3.0
+
+A little animated Windows desktop companion for Sob7i El Geel. It stands on the taskbar, walks, sleeps, plays, cheers, reacts, and can be picked up and dropped. It lives in the system tray, not the taskbar or Alt+Tab.
+
+## Portable download
+
+Once the first signed release is published, download **Sob7iBuddy.exe** (or **Sob7iBuddy-Portable.zip**) from [Releases](https://github.com/RehamAbdelazime/Sob7iBuddy/releases).
+
+- Extract the ZIP if using it, and double-click the EXE in a writable folder.
+- No installer, admin permissions, Python, or game engine. Windows 10/11 with .NET Framework 4.8 recommended; the artwork is embedded.
+- Preferences are written to `Sob7iBuddy.settings.txt` beside the EXE. To transfer the buddy and preferences to another computer, copy both files. A v0.2 settings file in AppData is read once if no portable settings exist; it is not changed.
+- A signed release automatically checks for newer signed versions at startup and every six hours. It downloads in the background and installs on normal exit or next launch. It does not force an in-session restart. The tray has options to disable automatic updates, check now, or explicitly restart and install.
+- Updates require a writable folder and the official GitHub release feed. Failed checks never stop the buddy. The current EXE is backed up as `.sob7i-update\previous.exe`; settings are not replaced.
+
+## Controls
+- Drag with the left mouse button; release to fall and stop on the taskbar.
+- Click once to cheer with both fists. Rapid clicks make the buddy angry.
+- Right-click the buddy or tray icon for controls. Double-click the tray icon to show/hide.
+- Resize, pause, enable/disable walking or always-on-top, hide in fullscreen, pick a mood, reset position or exit.
+
+## Local development
+Run **Build-and-Run.cmd** on Windows, or **Build-Portable.cmd** to produce the single EXE under `dist\Portable`. This uses Windows' .NET Framework C# compiler and WPF. The ordinary local development build has no trusted release signing key, so automatic downloads are intentionally unavailable until a signed build is created.
+
+Run `Test-Physics.cmd` and `Test-Updates.cmd` from Command Prompt; the second checks signed manifest authentication, modification rejection, wrong signer and payload hash rejection.
+
+## Maintainer: enable signed releases (once)
+
+1. Make this repository Public so end users can download without credentials.
+2. On your own Windows PC, run **Create-Signing-Key.cmd** once. It generates an RSA private key outside the repo at `%USERPROFILE%\.sob7i-buddy-signing\private-key.xml`. Back this up securely. Do not commit it, send it in chat, or regenerate it for an established channel.
+3. In the repository's **Settings > Secrets and variables > Actions**, create the secret **SOB7I_SIGNING_KEY_XML** and paste the contents of your local private-key XML into that secret. Never put it in a source file. Enable GitHub Actions if required.
+4. Push tag `v0.3.0` matching `src/AssemblyInfo.cs`. The workflow builds on Windows, runs tests, embeds the public key and signs a version/hash/size manifest, then publishes the EXE, portable ZIP and two update metadata files. Subsequent version tags publish updates in the same way. Bump the AssemblyInfo and app manifest versions before each tag, with a zero fourth segment.
+
+For an offline maintainer build, run `Release-Tools/Build-SignedRelease.ps1` on Windows with the same private key. It creates the four release files in `dist\v<version>`. Upload these to a matching stable GitHub release tag.
+
+A first signed release is needed to bootstrap automatic updates; unsigned development builds do not fetch/execute remote code. Every update checks the embedded RSA trust key, HTTPS source, signed version, size, SHA-256, and the executable assembly version before it is staged and again before installation. Keep the same signing key for subsequent releases. The signing scheme authenticates this application's updater; it is not an Authenticode certificate and Windows may still display SmartScreen for unsigned executables.
+
+## Validation
+The source and packaging were inspected in a Linux environment; Windows compilation, the updater's actual network/download/install path, and the release workflow still need the first Windows CI run or on-device test.
