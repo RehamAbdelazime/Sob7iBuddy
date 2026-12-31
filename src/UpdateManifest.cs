@@ -30,11 +30,17 @@ namespace Sob7iBuddy
             }
             catch (CryptographicException) { }
             catch (System.Xml.XmlException) { }
+            catch (System.Security.SecurityException) { }
+            catch (ArgumentException) { }
+            catch (NotSupportedException) { }
         }
 
         public static RSACryptoServiceProvider NewRsa()
         {
-            return new RSACryptoServiceProvider(new CspParameters(24)) { PersistKeyInCsp = false };
+            // This is a public-key verifier, not a signing app. Use an
+            // ephemeral key container from the start: no profile key files.
+            var settings = new CspParameters(24) { Flags = CspProviderFlags.CreateEphemeralKey };
+            return new RSACryptoServiceProvider(settings) { PersistKeyInCsp = false };
         }
 
         public static UpdateTrust Embedded()

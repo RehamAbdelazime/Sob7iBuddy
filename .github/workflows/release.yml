@@ -28,6 +28,9 @@ jobs:
           if ([string]::IsNullOrWhiteSpace($env:SOB7I_SIGNING_KEY_XML)) { throw 'Configure SOB7I_SIGNING_KEY_XML first.' }
           $expected = if ($env:GITHUB_EVENT_NAME -eq 'push') { $env:GITHUB_REF_NAME } else { '' }
           .\Release-Tools\Build-SignedRelease.ps1 -Repository $env:GITHUB_REPOSITORY -ExpectedTag $expected
+      - name: Test official signed EXE from a clean directory
+        shell: powershell
+        run: .\Release-Tools\Test-PortableStartup.ps1 -Executable .\Sob7iBuddy.exe -Signed
       - name: Publish one portable EXE
         shell: powershell
         env:

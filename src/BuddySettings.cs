@@ -1,12 +1,13 @@
 using System;
 using System.Globalization;
 using System.IO;
+using System.Security;
 
 namespace Sob7iBuddy
 {
     internal sealed class BuddySettings
     {
-        private static readonly string FilePath = PortablePaths.SettingsPath;
+        private static string FilePath { get { return PortablePaths.SettingsPath; } }
         public int Height = 150;
         public bool AutoWalk = true;
         public bool Topmost = true;
@@ -20,8 +21,14 @@ namespace Sob7iBuddy
             {
                 string source = FilePath;
                 // Read-only migration from v0.2; all future writes stay beside the EXE.
-                if (!File.Exists(source)) source = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Sob7iBuddy", "settings.txt");
+                if (!File.Exists(source))
+                {
+                    string appData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                    if (string.IsNullOrWhiteSpace(appData) || !Path.IsPathRooted(appData)) return result;
+                    string legacy = Path.Combine(appData, "Sob7iBuddy", "settings.txt");
+                    if (!File.Exists(legacy)) return result;
+                    source = legacy;
+                }
                 foreach (var line in File.ReadAllLines(source))
                 {
                     var values = line.Split(new[] {'='}, 2);
@@ -42,6 +49,9 @@ namespace Sob7iBuddy
             }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
+            catch (SecurityException) { }
+            catch (ArgumentException) { }
+            catch (NotSupportedException) { }
             return result;
         }
 
@@ -58,6 +68,9 @@ namespace Sob7iBuddy
             }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
+            catch (SecurityException) { }
+            catch (ArgumentException) { }
+            catch (NotSupportedException) { }
         }
     }
 }

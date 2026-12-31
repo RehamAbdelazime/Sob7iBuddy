@@ -19,6 +19,9 @@ jobs:
       - name: Build standalone development executable
         shell: cmd
         run: Build-Portable.cmd
+      - name: Test standalone startup in a new folder
+        shell: powershell
+        run: .\Release-Tools\Test-PortableStartup.ps1 -Executable .\dist\Portable\Sob7iBuddy.exe
       - name: Upload portable developer build
         uses: actions/upload-artifact@v4
         with:
@@ -37,6 +40,7 @@ jobs:
             $version = [Reflection.AssemblyName]::GetAssemblyName((Join-Path $pwd 'Sob7iBuddy.exe')).Version.ToString(3)
             $files = @(Get-ChildItem -LiteralPath (Join-Path 'dist' ('v' + $version)) -File)
             if ($files.Count -ne 2 -or !($files.Name -contains 'Sob7iBuddy.exe') -or !($files.Name -contains 'latest.txt')) { throw 'Unexpected signed release outputs.' }
+            .\Release-Tools\Test-PortableStartup.ps1 -Executable .\Sob7iBuddy.exe -Signed
           } finally {
             Remove-Item Env:SOB7I_SIGNING_KEY_XML -ErrorAction SilentlyContinue
             if (Test-Path -LiteralPath $key) { Remove-Item -LiteralPath $key -Force }

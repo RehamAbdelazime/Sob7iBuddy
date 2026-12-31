@@ -23,9 +23,16 @@ namespace Sob7iBuddy
 
         public UpdateService(string directory)
         {
-            root = Path.GetFullPath(directory);
+            root = directory;
             stage = Path.Combine(root, ".sob7i-update");
-            trust = UpdateTrust.Embedded();
+            // The mascot must still start if Windows cannot initialize its
+            // optional updater (for example, a broken crypto/user profile).
+            try { trust = UpdateTrust.Embedded(); }
+            catch (Exception ex)
+            {
+                PortablePaths.Log(root, "Update trust unavailable: " + ex.Message);
+                trust = new UpdateTrust(null, null);
+            }
             current = Assembly.GetExecutingAssembly().GetName().Version;
         }
 
