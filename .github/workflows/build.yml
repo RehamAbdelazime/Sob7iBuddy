@@ -22,6 +22,16 @@ jobs:
       - name: Test standalone startup in a new folder
         shell: powershell
         run: .\Release-Tools\Test-PortableStartup.ps1 -Executable .\dist\Portable\Sob7iBuddy.exe
+      - name: Capture actual WPF drop and landing animation
+        shell: powershell
+        run: .\Release-Tools\Test-VisualRegression.ps1 -Executable .\dist\Portable\Sob7iBuddy.exe
+      - name: Upload WPF animation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sob7iBuddy-visual-regression
+          path: dist/VisualRegression
+          if-no-files-found: ignore
       - name: Upload portable developer build
         uses: actions/upload-artifact@v4
         with:
