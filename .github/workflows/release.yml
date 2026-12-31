@@ -6,6 +6,9 @@ on:
       - 'v*'
 permissions:
   contents: write
+concurrency:
+  group: signed-windows-release
+  cancel-in-progress: false
 jobs:
   release:
     runs-on: windows-latest
@@ -25,7 +28,7 @@ jobs:
           if ([string]::IsNullOrWhiteSpace($env:SOB7I_SIGNING_KEY_XML)) { throw 'Configure SOB7I_SIGNING_KEY_XML first.' }
           $expected = if ($env:GITHUB_EVENT_NAME -eq 'push') { $env:GITHUB_REF_NAME } else { '' }
           .\Release-Tools\Build-SignedRelease.ps1 -Repository $env:GITHUB_REPOSITORY -ExpectedTag $expected
-      - name: Publish release and update assets
+      - name: Publish one portable EXE
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
@@ -34,5 +37,19 @@ jobs:
           $tag = 'v' + $version.ToString(3)
           $dir = Join-Path 'dist' $tag
           $tagArgs = if ($env:GITHUB_EVENT_NAME -eq 'push') { @('--verify-tag') } else { @('--target', $env:GITHUB_SHA) }
-          gh release create $tag @tagArgs --title "Sob7i Buddy $tag" --generate-notes "$dir\Sob7iBuddy.exe" "$dir\Sob7iBuddy-Portable.zip" "$dir\update-manifest.txt" "$dir\update-manifest.sig"
+          gh release create $tag @tagArgs --title "Sob7i Buddy $tag" --notes "Download Sob7iBuddy.exe and double-click it. No installer or additional downloads are required. The app handles its own signed updates." "$dir\Sob7iBuddy.exe"
           if ($LASTEXITCODE -ne 0) { throw 'Release upload failed.' }
+      - name: Publish updater metadata separately
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = [Reflection.AssemblyName]::GetAssemblyName((Join-Path $pwd 'Sob7iBuddy.exe')).Version
+          $tag = 'v' + $version.ToString(3)
+          $dir = Join-Path 'dist' $tag
+          $path = "repos/$env:GITHUB_REPOSITORY/contents/latest.txt"
+          $sha = gh api "${path}?ref=update-feed" --jq '.sha'
+          if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($sha)) { throw 'Could not read the update-feed branch.' }
+          $content = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $dir 'latest.txt')))
+          gh api --method PUT $path -f "message=Publish verified update $tag" -f 'branch=update-feed' -f "sha=$sha" -f "content=$content" --silent
+          if ($LASTEXITCODE -ne 0) { throw 'Release was published, but the metadata feed update failed. Do not overwrite the released EXE.' }

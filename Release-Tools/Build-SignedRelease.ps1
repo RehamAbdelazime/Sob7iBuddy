@@ -17,8 +17,18 @@ $encoding = New-Object Text.UTF8Encoding -ArgumentList $false
 $rsa = New-Object System.Security.Cryptography.RSACryptoServiceProvider -ArgumentList (New-Object System.Security.Cryptography.CspParameters -ArgumentList 24)
 $rsa.PersistKeyInCsp = $false
 try {
-    $rsa.FromXmlString($keyXml)
-    if ($rsa.PublicOnly -or $rsa.KeySize -lt 2048) { throw 'A private RSA key of at least 2048 bits is required.' }
+    # Accept the original XML secret or its one-line Base64 representation.
+    # Do not print the input or the underlying XML parser exception.
+    try {
+        $keyXml = $keyXml.Trim().TrimStart([char]0xFEFF).Trim()
+        if (!$keyXml.StartsWith('<')) {
+            $keyXml = (New-Object Text.UTF8Encoding -ArgumentList $false,$true).GetString([Convert]::FromBase64String($keyXml))
+        }
+        $rsa.FromXmlString($keyXml)
+        if ($rsa.PublicOnly -or $rsa.KeySize -lt 2048) { throw 'Not a private RSA key.' }
+    } catch {
+        throw 'Invalid release signing secret. Run Copy-Signing-Key.cmd on the PC that generated the original key, then replace SOB7I_SIGNING_KEY_XML with the one-line clipboard value.'
+    }
     [IO.File]::WriteAllText($config, ("repository=" + $Repository + "`npublicKey=" + $rsa.ToXmlString($false) + "`n"), $encoding)
     & (Join-Path $root 'Build.cmd')
     if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
@@ -34,9 +44,10 @@ try {
     $size = (Get-Item -LiteralPath $exe).Length
     $manifest = $encoding.GetBytes("version=$($version.ToString(3))`nsha256=$hash`nsize=$size`n")
     $signature = $rsa.SignData($manifest, [Security.Cryptography.CryptoConfig]::MapNameToOID('SHA256'))
-    [IO.File]::WriteAllBytes((Join-Path $output 'update-manifest.txt'), $manifest)
-    [IO.File]::WriteAllText((Join-Path $output 'update-manifest.sig'), [Convert]::ToBase64String($signature), $encoding)
-    Compress-Archive -LiteralPath (Join-Path $output 'Sob7iBuddy.exe') -DestinationPath (Join-Path $output 'Sob7iBuddy-Portable.zip') -Force
+    # Publish one atomic metadata envelope to the update-feed branch, not
+    # as a public release download. Only the EXE is a Release asset.
+    $bundle = "manifest=" + [Convert]::ToBase64String($manifest) + "`nsignature=" + [Convert]::ToBase64String($signature) + "`n"
+    [IO.File]::WriteAllText((Join-Path $output 'latest.txt'), $bundle, $encoding)
     Write-Host ('Signed release ready: ' + $output)
 } finally {
     [IO.File]::WriteAllBytes($config, $original)

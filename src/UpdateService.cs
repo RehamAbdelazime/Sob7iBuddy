@@ -58,9 +58,11 @@ namespace Sob7iBuddy
             var pending = Pending();
             if (pending != null) return pending;
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
-            byte[] bytes = FetchSmall(ReleaseRoot + "latest/download/update-manifest.txt");
-            byte[] signature = FetchSmall(ReleaseRoot + "latest/download/update-manifest.sig");
-            var manifest = UpdateManifest.ParseVerified(bytes, signature, trust);
+            var envelope = UpdateEnvelope.Parse(FetchSmall("https://raw.githubusercontent.com/"
+                + trust.Repository + "/update-feed/latest.txt"), trust);
+            byte[] bytes = envelope.ManifestBytes;
+            byte[] signature = envelope.SignatureText;
+            var manifest = envelope.Manifest;
             if (manifest.Version <= current) return null;
 
             Directory.CreateDirectory(stage);
@@ -85,7 +87,7 @@ namespace Sob7iBuddy
         {
             using (var output = new MemoryStream())
             {
-                Fetch(url, output, 8192);
+                Fetch(url, output, 24576);
                 return output.ToArray();
             }
         }
@@ -94,7 +96,7 @@ namespace Sob7iBuddy
         {
             string host = uri.Host.ToLowerInvariant();
             return uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort && string.IsNullOrEmpty(uri.UserInfo)
-                && (host == "github.com" || host == "release-assets.githubusercontent.com"
+                && (host == "github.com" || host == "raw.githubusercontent.com" || host == "release-assets.githubusercontent.com"
                 || host == "objects.githubusercontent.com" || host == "github-releases.githubusercontent.com");
         }
 

@@ -67,6 +67,33 @@ namespace Sob7iBuddy
         }
     }
 
+    // One atomic public feed file combines the signed manifest and signature.
+    // No technical updater files need to appear in the release downloads.
+    internal sealed class UpdateEnvelope
+    {
+        public byte[] ManifestBytes { get; private set; }
+        public byte[] SignatureText { get; private set; }
+        public UpdateManifest Manifest { get; private set; }
+
+        public static UpdateEnvelope Parse(byte[] input, UpdateTrust trust)
+        {
+            if (input.Length > 24576) throw new InvalidDataException("Oversized update feed.");
+            var text = new UTF8Encoding(false, true).GetString(input);
+            string[] lines = text.Replace("\r\n", "\n").TrimEnd('\n').Split('\n');
+            if (lines.Length != 2 || !lines[0].StartsWith("manifest=", StringComparison.Ordinal)
+                || !lines[1].StartsWith("signature=", StringComparison.Ordinal))
+                throw new InvalidDataException("Unexpected update feed format.");
+            byte[] manifest = Convert.FromBase64String(lines[0].Substring(9));
+            byte[] signature = Encoding.ASCII.GetBytes(lines[1].Substring(10));
+            return new UpdateEnvelope
+            {
+                ManifestBytes = manifest,
+                SignatureText = signature,
+                Manifest = UpdateManifest.ParseVerified(manifest, signature, trust)
+            };
+        }
+    }
+
     internal sealed class UpdateManifest
     {
         public const long MaximumPayload = 64L * 1024 * 1024;

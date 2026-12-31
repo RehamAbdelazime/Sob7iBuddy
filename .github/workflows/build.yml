@@ -31,7 +31,13 @@ jobs:
           if (Test-Path -LiteralPath $key) { Remove-Item -LiteralPath $key -Force }
           try {
             .\Release-Tools\New-SigningKey.ps1 -KeyPath $key
+            # Exercise the same Base64 secret format recommended for maintainers.
+            $env:SOB7I_SIGNING_KEY_XML = [Convert]::ToBase64String([IO.File]::ReadAllBytes($key))
             .\Release-Tools\Build-SignedRelease.ps1 -Repository $env:GITHUB_REPOSITORY -KeyPath $key
+            $version = [Reflection.AssemblyName]::GetAssemblyName((Join-Path $pwd 'Sob7iBuddy.exe')).Version.ToString(3)
+            $files = @(Get-ChildItem -LiteralPath (Join-Path 'dist' ('v' + $version)) -File)
+            if ($files.Count -ne 2 -or !($files.Name -contains 'Sob7iBuddy.exe') -or !($files.Name -contains 'latest.txt')) { throw 'Unexpected signed release outputs.' }
           } finally {
+            Remove-Item Env:SOB7I_SIGNING_KEY_XML -ErrorAction SilentlyContinue
             if (Test-Path -LiteralPath $key) { Remove-Item -LiteralPath $key -Force }
           }

@@ -29,9 +29,18 @@ namespace Sob7iBuddy
                     Assert(parsed.Version == new Version(0, 3, 1, 0), "Version parsed");
                     Assert(parsed.Tag == "v0.3.1" && parsed.Size == 1024, "Tag and size parsed");
                     Assert(parsed.Version > new Version(0, 3, 0, 0), "Newer release comparison");
+                    var bundle = Encoding.UTF8.GetBytes("manifest=" + Convert.ToBase64String(bytes)
+                        + "\nsignature=" + Encoding.ASCII.GetString(signature) + "\n");
+                    var envelope = UpdateEnvelope.Parse(bundle, trust);
+                    Assert(envelope.Manifest.Version == parsed.Version, "Single-file feed parsed and authenticated");
+                    Reject(() => UpdateEnvelope.Parse(Encoding.UTF8.GetBytes("status=not-published"), trust),
+                        "Uninitialized feed cannot trigger an update");
                     byte[] altered = (byte[])bytes.Clone();
                     altered[8] = (byte)'9';
                     Reject(() => UpdateManifest.ParseVerified(altered, signature, trust), "Modified manifest rejected");
+                    Reject(() => UpdateEnvelope.Parse(Encoding.UTF8.GetBytes("manifest="
+                        + Convert.ToBase64String(altered) + "\nsignature=" + Encoding.ASCII.GetString(signature)
+                        + "\n"), trust), "Modified bundled manifest rejected");
                     Reject(() => UpdateManifest.ParseVerified(bytes, signature, new UpdateTrust("owner/repo", "")), "Unsigned trust rejected");
                     using (var other = new RSACryptoServiceProvider(2048, new CspParameters(24)) { PersistKeyInCsp = false })
                         Reject(() => UpdateManifest.ParseVerified(bytes, signature,
