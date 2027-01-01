@@ -80,6 +80,18 @@ namespace Sob7iBuddy
         }
     }
 
+    internal static class SleepPolicy
+    {
+        public const double IdleSeconds = 75.0;
+
+        // Windows may report a long system idle time during a gamepad session.
+        // Returning to normal starts a fresh inactivity grace period.
+        public static bool ShouldSleep(double now, double systemIdleSeconds, double normalSince)
+        {
+            return now - normalSince >= IdleSeconds && systemIdleSeconds >= IdleSeconds;
+        }
+    }
+
     internal sealed class GamingSession
     {
         public const double BreakDelay = 5.0;

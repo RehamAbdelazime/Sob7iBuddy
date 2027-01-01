@@ -49,6 +49,14 @@ namespace Sob7iBuddy
                 mode.Reset();
                 Assert(mode.State == GamingState.Normal && mode.CurrentGame == null, "Toggle resets session");
 
+                const double gameClosed = 1200.0;
+                Assert(!SleepPolicy.ShouldSleep(gameClosed, 500, gameClosed), "Game close starts a fresh idle grace period");
+                Assert(!SleepPolicy.ShouldSleep(gameClosed + 74.9, 574.9, gameClosed), "No instant sleep after a gamepad session");
+                Assert(SleepPolicy.ShouldSleep(gameClosed + 75, 575, gameClosed), "Sleep after 75 seconds of actual inactivity");
+                Assert(!SleepPolicy.ShouldSleep(gameClosed + 100, 20, gameClosed), "Recent user input keeps buddy awake");
+                Assert(!SleepPolicy.ShouldSleep(0, 900, 0), "Fresh startup begins awake");
+                Assert(SleepPolicy.ShouldSleep(75, 75, 0), "Normal desktop idle sleeps after threshold");
+
                 Assert(GamingSession.SnackFrame(0) == 0 &&
                     GamingSession.SnackFrame(0.7) == 1 &&
                     GamingSession.SnackFrame(1.1) == 2 &&

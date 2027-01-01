@@ -26,7 +26,8 @@ namespace Sob7iBuddy
         private readonly Random random = new Random();
         private readonly DropPhysics drop = new DropPhysics();
         private readonly GamingSession gaming = new GamingSession();
-        private double nextGameCheck, gameAnimationStart;
+        private double nextGameCheck, gameAnimationStart, normalModeSince;
+        private Func<double> readSystemIdleSeconds = delegate { return Native.SystemIdle.TotalSeconds; };
         private readonly Forms.ToolStripMenuItem smartGamingItem, removeGamesMenu;
         private static readonly TimeSpan NormalTick = TimeSpan.FromMilliseconds(50);
         private static readonly TimeSpan FallingTick = TimeSpan.FromMilliseconds(16);
@@ -78,7 +79,7 @@ namespace Sob7iBuddy
                 settings.SmartGaming = !settings.SmartGaming;
                 gaming.Reset();
                 nextGameCheck = 0;
-                gameAnimationStart = Now;
+                gameAnimationStart = normalModeSince = Now;
                 walking = false;
                 ScheduleWalk();
                 Save();
@@ -202,6 +203,8 @@ namespace Sob7iBuddy
                     settings.CustomGames.Remove(selected);
                     gaming.Reset();
                     nextGameCheck = 0;
+                    normalModeSince = Now;
+                    ScheduleWalk();
                     Save();
                 };
                 removeGamesMenu.DropDownItems.Add(item);
@@ -347,7 +350,11 @@ namespace Sob7iBuddy
             {
                 gameAnimationStart = now;
                 walking = false;
-                if (after == GamingState.Normal) ScheduleWalk();
+                if (after == GamingState.Normal)
+                {
+                    normalModeSince = now;
+                    ScheduleWalk();
+                }
             }
         }
 
@@ -357,7 +364,12 @@ namespace Sob7iBuddy
             nextGameCheck = now + 0.5;
             if (!settings.SmartGaming)
             {
-                if (gaming.State != GamingState.Normal) gaming.Reset();
+                if (gaming.State != GamingState.Normal)
+                {
+                    gaming.Reset();
+                    normalModeSince = now;
+                    ScheduleWalk();
+                }
                 return;
             }
             GameProcess foreground = Native.ForegroundProcess(buddy.Handle);
@@ -407,7 +419,7 @@ namespace Sob7iBuddy
                 reaction = null;
                 pose = gaming.State == GamingState.Break ? Pose.Snack : Pose.Gaming;
             }
-            else if (Native.SystemIdle.TotalSeconds >= 75) { walking = false; pose = Pose.Sleep; }
+            else if (SleepPolicy.ShouldSleep(now, readSystemIdleSeconds(), normalModeSince)) { walking = false; pose = Pose.Sleep; }
             else
             {
                 reaction = null;

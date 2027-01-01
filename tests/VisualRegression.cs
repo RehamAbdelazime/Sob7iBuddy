@@ -60,7 +60,7 @@ internal static class VisualRegression
             StreamWriter csv = null;
             string folder = null;
             string[] names = { "standard-drop", "instant-top-release", "smart-gaming" };
-            double[] times = { 2.5, 3.6, 5.5 };
+            double[] times = { 2.5, 3.6, 6.8 };
 
             Action startCase = delegate
             {
@@ -119,8 +119,19 @@ internal static class VisualRegression
                         }
                         if (gamePhase == 2 && seconds >= 4.5)
                         {
+                            // Simulate a gamepad session with no keyboard/mouse input.
+                            Set(controller, "readSystemIdleSeconds", new Func<double>(delegate { return 500; }));
                             Invoke(controller, "ApplyGamingObservation", now, null, false);
                             gamePhase = 3;
+                        }
+                        if (gamePhase == 3 && seconds >= 5.5)
+                        {
+                            Assert(poses.Contains("Idle") && !poses.Contains("Sleep"),
+                                "Game exit must visibly restore normal idle, never instant sleep.");
+                            // Advance the 75-second grace period only in the visual
+                            // test so the preview stays short; policy is tested separately.
+                            Set(controller, "normalModeSince", now - 76.0);
+                            gamePhase = 4;
                         }
                     }
                     bool airborne = (bool)Property(physics, "Airborne");
@@ -177,10 +188,10 @@ internal static class VisualRegression
                     {
                         Assert(poses.Contains("Gaming") && poses.Contains("Snack"), "Gaming and snack poses not displayed.");
                         Assert(snackFrames.Count == 4, "Not all four snack artwork frames appeared.");
-                        Assert(poses.Contains("Idle") || poses.Contains("Sleep"), "Normal pose not restored after game exit.");
+                        Assert(poses.Contains("Idle") && poses.Contains("Sleep"), "Normal idle and sleeping poses not displayed in order.");
                         Assert(Convert.ToString(Property(Field(controller, "gaming"), "State"), CultureInfo.InvariantCulture) == "Normal",
                             "Game session did not return to Normal.");
-                        Console.WriteLine("Smart gaming: four snack frames, gaming, resumed gaming, restored normal mode.");
+                        Console.WriteLine("Smart gaming: four snack frames, gaming, resumed gaming, normal idle, then sleep after simulated inactivity.");
                         startCase();
                         return;
                     }

@@ -21,7 +21,7 @@ Once the first signed release is published, download [**Sob7iBuddy.exe**](https:
 
 ## Smart Gaming Mode
 
-Enabled by default. The buddy recognizes known game executables and common game-install paths when they receive foreground focus. When you switch to another window for five seconds while the game is still running, the buddy takes a four-frame animated snack break. Focusing the game resumes gaming; closing it restores ordinary behavior. No process memory, overlays, input hooks, or game injection are used.
+Enabled by default. The buddy recognizes known game executables and common game-install paths when they receive foreground focus. When you switch to another window for five seconds while the game is still running, the buddy takes a four-frame animated snack break. Focusing the game resumes gaming; closing it restores ordinary behavior. The buddy waits for 75 seconds of inactivity after returning to normal before sleeping, even after a long gamepad session. No process memory, overlays, input hooks, or game injection are used.
 
 - Toggle **Smart Gaming Mode** in the tray. Use **Add game executable...** to register unsupported games, and **Remove custom game** to remove registrations. Only executable names are stored in portable settings.
 - **Mood / action > Snack break** lets you try it manually. Choose **Automatic** to restore detection and ordinary behavior.
