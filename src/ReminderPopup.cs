@@ -2,9 +2,52 @@ using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Interop;
 
 namespace Sob7iBuddy
 {
+    internal sealed class GamingWaterToast : Window
+    {
+        private readonly TextBlock message;
+        public IntPtr Handle { get { return new WindowInteropHelper(this).Handle; } }
+
+        public GamingWaterToast()
+        {
+            Title = "Sob7i water break";
+            Width = 228; SizeToContent = SizeToContent.Height;
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize;
+            AllowsTransparency = true; Background = Brushes.Transparent;
+            ShowActivated = false; ShowInTaskbar = false;
+            Focusable = false; IsHitTestVisible = false; Topmost = true;
+            SourceInitialized += delegate { Native.ConfigurePassiveToast(this); };
+
+            message = new TextBlock {
+                Foreground = Brushes.White, FontSize = 14, FontWeight = FontWeights.SemiBold,
+                TextWrapping = TextWrapping.Wrap, MaxHeight = 62, TextAlignment = TextAlignment.Center
+            };
+            var border = new Border {
+                Background = new SolidColorBrush(Color.FromRgb(25,35,49)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(125,202,247)),
+                BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(12,9,12,9), Child = message
+            };
+            Content = border;
+        }
+
+        public void Present(ReminderDefinition definition, BuddyWindow buddy)
+        {
+            message.Text = definition.Message;
+            var root = (FrameworkElement)Content;
+            root.Measure(new Size(Width, double.PositiveInfinity));
+            Rect area = buddy.AreaAtCurrentPosition();
+            Left = Math.Max(area.Left, Math.Min(area.Right-Width, buddy.Left+(buddy.Width-Width)/2));
+            double seatedTop = buddy.Top + buddy.Height - buddy.Width/1.75*0.72;
+            Top = Math.Max(area.Top, Math.Min(area.Bottom-root.DesiredSize.Height, seatedTop-root.DesiredSize.Height-8));
+            if (!IsVisible) Show();
+        }
+    }
+
     internal sealed class ReminderPopup : Window
     {
         private readonly TextBlock message, heading;

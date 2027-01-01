@@ -7,7 +7,7 @@ using System.Windows.Media.Imaging;
 
 namespace Sob7iBuddy
 {
-    internal enum Pose { Idle, Walk, Sleep, Drag, Angry, Gaming, Celebrate, Fall, Land, Recover, Snack, Water, Stretch }
+    internal enum Pose { Idle, Walk, Sleep, Drag, Angry, Gaming, Celebrate, Fall, Land, Recover, Snack, Water, Stretch, GamingWater }
 
     internal sealed class SpriteLibrary
     {
@@ -15,7 +15,7 @@ namespace Sob7iBuddy
         private readonly BitmapSource celebrateHigh;
         private readonly BitmapSource[] airFrames, walkFrames;
         private readonly BitmapSource[] snackFrames;
-        private readonly BitmapSource[] waterFrames, stretchFrames;
+        private readonly BitmapSource[] waterFrames, stretchFrames, gamingWaterFrames;
 
         public SpriteLibrary()
         {
@@ -74,6 +74,8 @@ namespace Sob7iBuddy
             stretchFrames = LoadReminderPair(reminderSheet, true);
             sprites[Pose.Water] = waterFrames[0];
             sprites[Pose.Stretch] = stretchFrames[0];
+            gamingWaterFrames = LoadGamingWaterFrames();
+            sprites[Pose.GamingWater] = gamingWaterFrames[0];
         }
 
         public BitmapSource this[Pose pose] { get { return sprites[pose]; } }
@@ -92,6 +94,7 @@ namespace Sob7iBuddy
             if (pose == Pose.Snack) return snackFrames[GamingSession.SnackFrame(phase)];
             if (pose == Pose.Water) return waterFrames[ReminderAnimation.Frame(ReminderKind.Water, phase)];
             if (pose == Pose.Stretch) return stretchFrames[ReminderAnimation.Frame(ReminderKind.Stretch, phase)];
+            if (pose == Pose.GamingWater) return gamingWaterFrames[GamingWaterAnimation.Frame(phase)];
             return sprites[pose];
         }
 
@@ -200,6 +203,34 @@ namespace Sob7iBuddy
                 result[i] = canvas;
             }
             return result;
+        }
+
+        private static BitmapSource[] LoadGamingWaterFrames()
+        {
+            BitmapSource sheet = Load("Sob7iBuddy.Assets.gaming-water.png");
+            var frames = new BitmapSource[GamingWaterAnimation.FrameCount];
+            int width = 0, height = 0;
+            for (int i = 0; i < frames.Length; i++)
+            {
+                int x0 = sheet.PixelWidth*(i%2)/2, x1 = sheet.PixelWidth*(i%2+1)/2;
+                int y0 = sheet.PixelHeight*(i/2)/2, y1 = sheet.PixelHeight*(i/2+1)/2;
+                frames[i] = Trim(new CroppedBitmap(sheet, new Int32Rect(x0,y0,x1-x0,y1-y0)));
+                width = Math.Max(width,frames[i].PixelWidth);
+                height = Math.Max(height,frames[i].PixelHeight);
+            }
+            // Keep the seated baseline and body center fixed across the four
+            // drawings. Normalize the transparent canvas without rescaling.
+            for (int i = 0; i < frames.Length; i++)
+            {
+                var sprite = frames[i];
+                var drawing = new DrawingVisual();
+                using (DrawingContext dc = drawing.RenderOpen())
+                    dc.DrawImage(sprite,new Rect((width-sprite.PixelWidth)/2.0,
+                        height-sprite.PixelHeight,sprite.PixelWidth,sprite.PixelHeight));
+                var canvas = new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);
+                canvas.Render(drawing); canvas.Freeze(); frames[i] = canvas;
+            }
+            return frames;
         }
 
         private static BitmapSource[] LoadReminderPair(BitmapSource sheet, bool bottomRow)

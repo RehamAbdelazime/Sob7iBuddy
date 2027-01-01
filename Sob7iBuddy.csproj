@@ -20,6 +20,7 @@
     <EmbeddedResource Include="Assets\airborne.png" LogicalName="Sob7iBuddy.Assets.airborne.png" />
     <EmbeddedResource Include="Assets\snack.png" LogicalName="Sob7iBuddy.Assets.snack.png" />
     <EmbeddedResource Include="Assets\reminders.png" LogicalName="Sob7iBuddy.Assets.reminders.png" />
+    <EmbeddedResource Include="Assets\gaming-water.png" LogicalName="Sob7iBuddy.Assets.gaming-water.png" />
     <EmbeddedResource Include="Assets\celebrate.png" LogicalName="Sob7iBuddy.Assets.celebrate.png" />
     <EmbeddedResource Include="Assets\sob7i.ico" LogicalName="Sob7iBuddy.Assets.sob7i.ico" />
     <EmbeddedResource Include="Assets\update-config.txt" LogicalName="Sob7iBuddy.Assets.update-config.txt" />

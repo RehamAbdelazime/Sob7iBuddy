@@ -27,6 +27,7 @@ echo Building Sob7i Buddy...
  /resource:"Assets\airborne.png",Sob7iBuddy.Assets.airborne.png ^
  /resource:"Assets\snack.png",Sob7iBuddy.Assets.snack.png ^
  /resource:"Assets\reminders.png",Sob7iBuddy.Assets.reminders.png ^
+ /resource:"Assets\gaming-water.png",Sob7iBuddy.Assets.gaming-water.png ^
  /resource:"Assets\celebrate.png",Sob7iBuddy.Assets.celebrate.png ^
  /resource:"Assets\sob7i.ico",Sob7iBuddy.Assets.sob7i.ico ^
  /resource:"Assets\update-config.txt",Sob7iBuddy.Assets.update-config.txt ^

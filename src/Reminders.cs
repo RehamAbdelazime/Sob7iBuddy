@@ -117,8 +117,8 @@ namespace Sob7iBuddy
             return null;
         }
 
-        // Count active device time, but do not present while playing, asleep,
-        // hidden, or dragging. Outstanding reminders stay queued until eligible.
+        // Count active device time. Interactive reminders remain queued until
+        // eligible; the separate gaming water delivery is passive.
         public ReminderDefinition Advance(double seconds, bool countActiveTime, bool canPresent)
         {
             if (countActiveTime)
@@ -140,12 +140,43 @@ namespace Sob7iBuddy
             return null;
         }
 
+        // Deliver the due water reminder while playing without requiring a
+        // click. Keep any pending stretch/custom reminder for the next break.
+        public ReminderDefinition TakeGamingWater()
+        {
+            if (cooldown > 0) return null;
+            foreach (var e in entries)
+            {
+                if (e.Definition.Kind != ReminderKind.Water || e.Remaining > 0) continue;
+                e.Remaining = e.Definition.Minutes * 60.0;
+                if (current == e) current = null;
+                cooldown = BetweenReminders;
+                return e.Definition;
+            }
+            return null;
+        }
+
         public void Dismiss(bool snooze)
         {
             if (current == null) return;
             current.Remaining = snooze ? SnoozeSeconds : current.Definition.Minutes * 60.0;
             current = null;
             cooldown = BetweenReminders;
+        }
+    }
+
+    internal static class GamingWaterAnimation
+    {
+        public const double ToastSeconds = 2.0;
+        public const double Duration = 4.5;
+        public const int FrameCount = 4;
+
+        public static int Frame(double phase)
+        {
+            if (phase < 0.65) return 0;
+            if (phase < 2.15) return 1;
+            if (phase < 2.95) return 2;
+            return 3;
         }
     }
 

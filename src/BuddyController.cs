@@ -29,6 +29,8 @@ namespace Sob7iBuddy
         private readonly GamingSession gaming = new GamingSession();
         private readonly ReminderScheduler reminders = new ReminderScheduler();
         private ReminderPopup reminderPopup;
+        private GamingWaterToast gamingWaterToast;
+        private double gamingWaterStart = -1;
         private ReminderDefinition visibleReminder;
         private bool reminderDialogOpen;
         private double reminderAnimationStart, lastReminderTick;
@@ -405,8 +407,15 @@ namespace Sob7iBuddy
                 buddy.IsVisible && !reminderDialogOpen && !buddy.IsPressed && !drop.Active;
         }
 
+        private void StopGamingWater()
+        {
+            gamingWaterStart = -1;
+            if (gamingWaterToast != null && gamingWaterToast.IsVisible) gamingWaterToast.Hide();
+        }
+
         private void HideReminder()
         {
+            StopGamingWater();
             visibleReminder = null;
             if (reminderPopup != null && reminderPopup.IsVisible) reminderPopup.Hide();
         }
@@ -427,6 +436,37 @@ namespace Sob7iBuddy
             bool playing = settings.SmartGaming && gaming.State == GamingState.Playing;
             bool userHere = idleSeconds < SleepPolicy.IdleSeconds;
             bool count = userHere || playing;
+            if (playing)
+            {
+                // The normal buttons never appear over a focused game. Only
+                // water can be delivered in-game; other types remain pending.
+                reminders.Advance(elapsed, count, false);
+                if (visibleReminder != null) HideReminder();
+                bool eligible = settings.Topmost && buddy.IsVisible && !reminderDialogOpen &&
+                    !buddy.IsPressed && !drop.Active && !menu.Visible;
+                if (!eligible) { StopGamingWater(); return; }
+
+                if (gamingWaterStart >= 0)
+                {
+                    double age = now - gamingWaterStart;
+                    if (age >= GamingWaterAnimation.ToastSeconds && gamingWaterToast != null && gamingWaterToast.IsVisible)
+                        gamingWaterToast.Hide();
+                    if (age < GamingWaterAnimation.Duration) return;
+                    StopGamingWater();
+                }
+
+                ReminderDefinition water = reminders.TakeGamingWater();
+                if (water != null)
+                {
+                    if (gamingWaterToast == null) gamingWaterToast = new GamingWaterToast();
+                    gamingWaterToast.Present(water, buddy);
+                    gamingWaterStart = Now;
+                    walking = false;
+                    reaction = null;
+                }
+                return;
+            }
+            StopGamingWater();
             // Moods and animation pause are visual options, not a reminder mute.
             bool present = CanPresentReminder(idleSeconds);
             ReminderDefinition next = reminders.Advance(elapsed, count, present);
@@ -512,7 +552,12 @@ namespace Sob7iBuddy
                 nextGameLayerCheck = now + 0.75;
                 if (settings.Topmost && buddy.IsVisible && !menu.Visible && !reminderDialogOpen &&
                     settings.SmartGaming && gaming.State == GamingState.Playing && gaming.CurrentGame != null)
-                    Native.KeepAboveWindow(buddy.Handle, findGameForeground(gaming.CurrentGame.Id));
+                {
+                    IntPtr gameWindow = findGameForeground(gaming.CurrentGame.Id);
+                    Native.KeepAboveWindow(buddy.Handle, gameWindow);
+                    if (gamingWaterToast != null && gamingWaterToast.IsVisible)
+                        Native.KeepAboveWindow(gamingWaterToast.Handle, gameWindow);
+                }
             }
             double idleSeconds = readSystemIdleSeconds();
             PollReminders(now, idleSeconds);
@@ -537,6 +582,7 @@ namespace Sob7iBuddy
                 }
             }
             else if (paused) pose = manualPose ?? Pose.Idle;
+            else if (gamingWaterStart >= 0) pose = Pose.GamingWater;
             else if (reaction.HasValue && now < reactionEnd) pose = reaction.Value;
             else if (visibleReminder != null)
             {
@@ -598,6 +644,7 @@ namespace Sob7iBuddy
                 phase = Math.Max(0, now - gameAnimationStart);
             if ((pose == Pose.Water || pose == Pose.Stretch) && !paused)
                 phase = Math.Max(0, now - (visibleReminder != null ? reminderAnimationStart : gameAnimationStart));
+            if (pose == Pose.GamingWater) phase = Math.Max(0, now - gamingWaterStart);
             if (pose == Pose.Walk) phase = WalkAnimation.Phase(walkDistance, settings.Height);
             if (pose == Pose.Fall) phase = drop.AirElapsed;
             if (pose == Pose.Land || pose == Pose.Recover) phase = drop.LandingElapsed;
@@ -617,6 +664,7 @@ namespace Sob7iBuddy
             timer.Stop();
             tray.Visible = false;
             if (reminderPopup != null) { reminderPopup.Close(); reminderPopup = null; }
+            if (gamingWaterToast != null) { gamingWaterToast.Close(); gamingWaterToast = null; }
             buddy.Close();
             app.Shutdown();
         }
@@ -628,6 +676,8 @@ namespace Sob7iBuddy
             timer.Stop();
             if (reminderPopup != null && !app.Dispatcher.HasShutdownStarted)
                 reminderPopup.Close();
+            if (gamingWaterToast != null && !app.Dispatcher.HasShutdownStarted)
+                gamingWaterToast.Close();
             tray.Visible = false; tray.Dispose(); menu.Dispose(); icon.Dispose();
         }
     }

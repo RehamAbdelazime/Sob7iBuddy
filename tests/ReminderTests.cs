@@ -51,7 +51,32 @@ namespace Sob7iBuddy
                     "Drink and offer frames");
                 A(ReminderAnimation.Frame(ReminderKind.Stretch, 0) == 0 && ReminderAnimation.Frame(ReminderKind.Stretch, 2.0) == 1,
                     "Stretch frames");
-                Console.WriteLine("All active-time, game deferral, sleep, snooze, custom reminder and animation timing tests passed.");
+                var gaming = new ReminderScheduler();
+                gaming.Configure(new[] { water, stretch, custom });
+                A(gaming.TakeGamingWater() == null, "No early gaming water");
+                gaming.Advance(60, true, false);
+                A(gaming.TakeGamingWater() == water, "Water delivered during gaming");
+                A(gaming.RemainingSeconds("water") == 60, "Passive delivery starts next interval");
+                A(gaming.TakeGamingWater() == null, "No repeat on the very next frame");
+                gaming.Advance(60, true, false);
+                A(gaming.TakeGamingWater() == water, "Repeat at configured interval");
+                A(gaming.RemainingSeconds("stretch") == 0, "Stretch still due");
+                gaming.Advance(12, true, true);
+                A(gaming.Advance(0, true, true) == stretch, "Stretch resumes at a break");
+                gaming.Configure(new[] { new ReminderDefinition("water", ReminderKind.Water, "Water", 1, false) });
+                gaming.Advance(600, true, false);
+                A(gaming.TakeGamingWater() == null, "Disabled gaming water never fires");
+                var pending = new ReminderScheduler();
+                pending.Configure(new[] { stretch, water });
+                pending.Advance(120, true, true);
+                A(pending.TakeGamingWater() == water && pending.Advance(0,true,true) == stretch,
+                    "Gaming water does not dismiss pending interactive stretch");
+                A(GamingWaterAnimation.ToastSeconds == 2.0 && GamingWaterAnimation.Duration == 4.5,
+                    "Two-second toast and independent animation timer");
+                A(GamingWaterAnimation.Frame(0) == 0 && GamingWaterAnimation.Frame(1) == 1 &&
+                    GamingWaterAnimation.Frame(2.5) == 2 && GamingWaterAnimation.Frame(3.5) == 3,
+                    "All four seated water frames");
+                Console.WriteLine("All active-time, game deferral, sleep, snooze, custom reminders, gaming hydration and animation timing tests passed.");
                 return 0;
             }
             catch (Exception ex) { Console.Error.WriteLine(ex.Message); return 1; }

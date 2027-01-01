@@ -38,6 +38,9 @@ jobs:
       - name: Test Smart Gaming recognition and idle transitions
         shell: cmd
         run: Test-Gaming.cmd
+      - name: Test Smart Reminders scheduling and gaming water delivery
+        shell: cmd
+        run: Test-Reminders.cmd
       - name: Test opt-in Windows startup registration
         shell: cmd
         run: Test-Startup.cmd

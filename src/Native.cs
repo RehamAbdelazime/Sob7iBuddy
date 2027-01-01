@@ -49,6 +49,17 @@ namespace Sob7iBuddy
             SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0, 0x0037);
         }
 
+        // Only the short-lived, buttonless reminder toast is input-transparent.
+        // The mascot itself remains clickable and draggable.
+        public static void ConfigurePassiveToast(Window window)
+        {
+            ConfigureToolWindow(window);
+            IntPtr hwnd = new WindowInteropHelper(window).Handle;
+            const int WS_EX_TRANSPARENT = 0x20;
+            SetWindowLong(hwnd, GWL_EXSTYLE, GetWindowLong(hwnd, GWL_EXSTYLE) | WS_EX_TRANSPARENT);
+            SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0, 0x0037);
+        }
+
         public static TimeSpan SystemIdle
         {
             get

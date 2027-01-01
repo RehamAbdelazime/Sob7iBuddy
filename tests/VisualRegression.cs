@@ -44,6 +44,8 @@ internal static class VisualRegression
     private static extern IntPtr GetWindow(IntPtr hwnd, uint command);
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    private static extern int GetWindowLong(IntPtr hwnd, int index);
     [DllImport("user32.dll")]
     private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
 
@@ -117,6 +119,28 @@ internal static class VisualRegression
                 "League was not recognized as gaming mode.");
             Assert(GetForegroundWindow() == beforeFocus, "Reordering the mascot changed foreground focus.");
 
+            // Test the real passive hydration window over a borderless game.
+            var scheduler = Field(controller, "reminders");
+            var water = Create(assembly, "ReminderDefinition", "water", Enum.Parse(assembly.GetType("Sob7iBuddy.ReminderKind"), "Water"), "Time for a water break!", 1, true);
+            var list = (System.Collections.IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(water.GetType()));
+            list.Add(water);
+            Invoke(scheduler, "Configure", list);
+            Invoke(scheduler, "Advance", 60.0, true, false);
+            Invoke(controller, "Tick", null, EventArgs.Empty);
+            var toast = (Window)Field(controller, "gamingWaterToast");
+            Assert(toast != null && toast.IsVisible && !toast.Focusable && !toast.ShowActivated, "Passive gaming toast was not shown.");
+            IntPtr toastHwnd = new WindowInteropHelper(toast).Handle;
+            Assert((GetWindowLong(toastHwnd, -20) & 0x20) != 0 && (GetWindowLong(buddyHwnd, -20) & 0x20) == 0,
+                "Only the toast, not the mascot, must pass clicks through.");
+            Assert(GetForegroundWindow() == beforeFocus, "Gaming reminder changed foreground focus.");
+            Assert(SetWindowPos(gameHwnd, new IntPtr(-1), 0, 0, 0, 0, 0x0213), "Could not raise simulated game.");
+            Set(controller, "nextGameLayerCheck", 0.0);
+            Invoke(controller, "Tick", null, EventArgs.Empty);
+            Assert(Above(toastHwnd, gameHwnd) && Above(buddyHwnd, gameHwnd), "Gaming reminder or mascot went behind game.");
+            Invoke(controller, "StopGamingWater");
+            list.Clear(); Invoke(scheduler, "Configure", list);
+            Console.WriteLine("Gaming hydration toast has real no-activate/passive style, stays above borderless game, mascot is clickable.");
+
             // Respect the user's explicit topmost and visibility preferences.
             Set(settings, "Topmost", false); buddy.Topmost = false;
             SetWindowPos(gameHwnd, new IntPtr(-1), 0, 0, 0, 0, 0x0213);
@@ -177,6 +201,9 @@ internal static class VisualRegression
             var airFrames = new HashSet<object>();
             var snackFrames = new HashSet<object>();
             var reminderFrames = new HashSet<object>();
+            var gamingWaterFrames = new HashSet<object>();
+            double toastFirst = -1, toastHidden = -1;
+            bool continuedAfterToast = false;
             var rightWalkFrames = new HashSet<object>();
             var leftWalkFrames = new HashSet<object>();
             double walkAnchor = 0, previousLeft = 0, walkMax = 0;
@@ -190,8 +217,8 @@ internal static class VisualRegression
             double floor = 0, landedAt = -1, idleAt = -1, previousTop = 0;
             StreamWriter csv = null;
             string folder = null;
-            string[] names = { "standard-drop", "instant-top-release", "smart-gaming", "water-reminder", "stretch-reminder", "custom-reminder", "walk-cycle" };
-            double[] times = { 2.5, 3.6, 6.8, 3.3, 3.5, 1.7, 4.4 };
+            string[] names = { "standard-drop", "instant-top-release", "smart-gaming", "water-reminder", "stretch-reminder", "custom-reminder", "walk-cycle", "gaming-water" };
+            double[] times = { 2.5, 3.6, 6.8, 3.3, 3.5, 1.7, 4.4, 6.0 };
 
             Action startCase = delegate
             {
@@ -201,7 +228,7 @@ internal static class VisualRegression
                 folder = Path.Combine(output, names[scenario]);
                 Directory.CreateDirectory(folder);
                 csv = new StreamWriter(Path.Combine(folder, "telemetry.csv"));
-                csv.WriteLine("frame,seconds,pose,left,top,floor,airborne,landing,alpha_count,alpha_left,alpha_top,alpha_right,alpha_bottom");
+                csv.WriteLine("frame,seconds,pose,left,top,floor,airborne,landing,alpha_count,alpha_left,alpha_top,alpha_right,alpha_bottom,toast_visible");
                 frame = 0; airFrames.Clear(); snackFrames.Clear(); reminderFrames.Clear(); popupSeen = false; scheduledShown = false; poses.Clear(); touched = false; landedAt = idleAt = -1; gamePhase = 0;
                 area = (Rect)Invoke(buddy, "AreaAtCurrentPosition");
                 floor = Math.Max(area.Top, area.Bottom - buddy.Height);
@@ -216,6 +243,31 @@ internal static class VisualRegression
                     Set(controller, "nextGameCheck", double.MaxValue);
                     simulatedGame = Create(assembly, "GameProcess", 12345, "VALORANT-Win64-Shipping", "");
                     Invoke(controller, "ApplyGamingObservation", (double)Property(controller, "Now"), simulatedGame, false);
+                    return;
+                }
+                if (scenario == 7)
+                {
+                    var kind = Enum.Parse(assembly.GetType("Sob7iBuddy.ReminderKind"), "Water");
+                    var definition = Create(assembly, "ReminderDefinition", "water", kind, "Time for a water break!", 1, true);
+                    var list = (System.Collections.IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(definition.GetType()));
+                    list.Add(definition);
+                    var scheduler = Field(controller, "reminders");
+                    Invoke(scheduler, "Configure", list);
+                    Invoke(scheduler, "Advance", 59.4, true, false);
+                    Set(controller, "lastReminderTick", (double)Property(controller, "Now"));
+                    Set(settings, "AutoWalk", false);
+                    Set(controller, "walking", false);
+                    Set(controller, "paused", false);
+                    Set(controller, "reaction", null);
+                    Set(controller, "manualPose", null);
+                    // No physical input (gamepad-style session) must not postpone in-game water.
+                    Set(controller, "readSystemIdleSeconds", new Func<double>(delegate { return 500; }));
+                    Set(controller, "nextGameCheck", double.MaxValue);
+                    simulatedGame = Create(assembly, "GameProcess", 54321, "League of Legends.exe", "");
+                    Invoke(controller, "ApplyGamingObservation", (double)Property(controller, "Now"), simulatedGame, false);
+                    gamingWaterFrames.Clear();
+                    toastFirst = toastHidden = -1; continuedAfterToast = false;
+                    clock.Restart();
                     return;
                 }
                 if (scenario == 6)
@@ -379,6 +431,22 @@ internal static class VisualRegression
                     if (pose == "Fall") airFrames.Add(Field(buddy, "displayedFrame"));
                     if (pose == "Snack") snackFrames.Add(Field(buddy, "displayedFrame"));
                     if (pose == "Water" || pose == "Stretch") reminderFrames.Add(Field(buddy, "displayedFrame"));
+                    var gamingToast = Field(controller, "gamingWaterToast") as Window;
+                    bool toastVisible = gamingToast != null && gamingToast.IsVisible;
+                    if (scenario == 7)
+                    {
+                        if (pose == "GamingWater") gamingWaterFrames.Add(Field(buddy, "displayedFrame"));
+                        if (toastVisible)
+                        {
+                            Assert(toastHidden < 0, "Gaming toast unexpectedly returned after auto-dismiss.");
+                            if (toastFirst < 0) toastFirst = seconds;
+                            Assert(pose == "GamingWater", "Gaming toast did not trigger seated water animation.");
+                        }
+                        else if (toastFirst >= 0 && toastHidden < 0) toastHidden = seconds;
+                        if (toastHidden >= 0 && pose == "GamingWater") continuedAfterToast = true;
+                        var interactive = Field(controller, "reminderPopup") as Window;
+                        Assert(interactive == null || !interactive.IsVisible, "Interactive card shown during game.");
+                    }
                     Assert(buddy.Top >= previousTop - 0.8, "Plain fall moved upward.");
                     Assert(buddy.Top <= floor + 0.8, "Window crossed the floor.");
                     previousTop = buddy.Top;
@@ -429,9 +497,9 @@ internal static class VisualRegression
                         dc.DrawRectangle(BrushOf(36,44,57), null, new Rect(0,area.Height,width,24));
                         dc.DrawLine(new Pen(BrushOf(92,115,140),1), new Point(0,area.Height), new Point(width,area.Height));
                         dc.DrawImage(source, new Rect(scenario == 6 ? buddy.Left-walkAnchor : (width-w)/2.0, buddy.Top-area.Top, w, h));
-                        if (scenario >= 3 && scenario < 6)
+                        if ((scenario >= 3 && scenario < 6) || scenario == 7)
                         {
-                            var popup = Field(controller, "reminderPopup") as Window;
+                            var popup = scenario == 7 ? gamingToast : Field(controller, "reminderPopup") as Window;
                             if (popup != null && popup.IsVisible)
                             {
                                 var popupRoot = (FrameworkElement)popup.Content;
@@ -451,7 +519,7 @@ internal static class VisualRegression
                     png.Frames.Add(BitmapFrame.Create(bmp));
                     using (var stream = File.Create(Path.Combine(folder, "frame-" + frame.ToString("D4") + ".png"))) png.Save(stream);
                     csv.WriteLine(string.Join(",", new[] { frame.ToString(), N(seconds), pose, N(buddy.Left), N(buddy.Top), N(floor),
-                        airborne.ToString(), landing.ToString(), count.ToString(), l.ToString(), t.ToString(), r.ToString(), b.ToString() }));
+                        airborne.ToString(), landing.ToString(), count.ToString(), l.ToString(), t.ToString(), r.ToString(), b.ToString(), toastVisible ? "1" : "0" }));
                     frame++;
                     if (seconds < times[scenario]) return;
                     if (scenario == 2)
@@ -462,6 +530,21 @@ internal static class VisualRegression
                         Assert(Convert.ToString(Property(Field(controller, "gaming"), "State"), CultureInfo.InvariantCulture) == "Normal",
                             "Game session did not return to Normal.");
                         Console.WriteLine("Smart gaming: four snack frames, gaming, resumed gaming, normal idle, then sleep after simulated inactivity.");
+                        startCase();
+                        return;
+                    }
+                    if (scenario == 7)
+                    {
+                        Assert(poses.Contains("Gaming") && gamingWaterFrames.Count == 4,
+                            "Expected all four seated water frames and normal gaming.");
+                        Assert(toastFirst >= 0 && toastHidden >= 0 && toastHidden-toastFirst >= 1.8 && toastHidden-toastFirst <= 2.2,
+                            "Toast should auto-dismiss at two seconds: " + N(toastHidden-toastFirst));
+                        Assert(continuedAfterToast && pose == "Gaming" && !toastVisible,
+                            "Animation must finish after the toast disappears and restore gaming.");
+                        double remaining = (double)Invoke(Field(controller, "reminders"), "RemainingSeconds", "water");
+                        Assert(remaining > 53 && remaining < 60, "No new interval after auto-delivery.");
+                        Console.WriteLine("Gaming water: 4 seated frames, toast auto-dismissed in " + N(toastHidden-toastFirst) +
+                            "s, game resumed without clicking; next interval scheduled.");
                         startCase();
                         return;
                     }
