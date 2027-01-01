@@ -184,8 +184,10 @@ namespace Sob7iBuddy
                     {
                         if (token.IsCancellationRequested) break;
                         SetState(id, ObsState.Unavailable);
-                        await Task.Delay(8000, token).ConfigureAwait(false);
                     }
+                    // Framework compiler is C# 5; await cannot be inside catch.
+                    if (!token.IsCancellationRequested)
+                        await Task.Delay(8000, token).ConfigureAwait(false);
                 }
             }
             catch (OperationCanceledException) { }
