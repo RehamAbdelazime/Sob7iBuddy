@@ -8,6 +8,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Forms = System.Windows.Forms;
 
 // Runs the already-built executable's real WPF types and controller on
 // Windows. No app binaries, artwork, or release settings are modified.
@@ -52,7 +53,7 @@ internal static class VisualRegression
             var airFrames = new HashSet<object>();
             var snackFrames = new HashSet<object>();
             var reminderFrames = new HashSet<object>();
-            bool popupSeen = false;
+            bool popupSeen = false, scheduledShown = false;
             var poses = new HashSet<string>();
             int scenario = -1, frame = 0, result = 0, gamePhase = 0;
             object simulatedGame = null;
@@ -73,7 +74,7 @@ internal static class VisualRegression
                 Directory.CreateDirectory(folder);
                 csv = new StreamWriter(Path.Combine(folder, "telemetry.csv"));
                 csv.WriteLine("frame,seconds,pose,left,top,floor,airborne,landing,alpha_count,alpha_left,alpha_top,alpha_right,alpha_bottom");
-                frame = 0; airFrames.Clear(); snackFrames.Clear(); reminderFrames.Clear(); popupSeen = false; poses.Clear(); touched = false; landedAt = idleAt = -1; gamePhase = 0;
+                frame = 0; airFrames.Clear(); snackFrames.Clear(); reminderFrames.Clear(); popupSeen = false; scheduledShown = false; poses.Clear(); touched = false; landedAt = idleAt = -1; gamePhase = 0;
                 area = (Rect)Invoke(buddy, "AreaAtCurrentPosition");
                 floor = Math.Max(area.Top, area.Bottom - buddy.Height);
                 buddy.Left = area.Left + Math.Max(0, (area.Width - buddy.Width) / 2);
@@ -91,17 +92,52 @@ internal static class VisualRegression
                 }
                 if (scenario >= 3)
                 {
-                    // Real popup and art using preview mode; only idle time is
-                    // simulated so the runner's lack of input cannot hide it.
+                    // Only idle time is simulated so lack of runner input
+                    // cannot hide the reminder. Water exercises live scheduling.
                     Set(controller, "readSystemIdleSeconds", new Func<double>(delegate { return 0; }));
                     Set(controller, "normalModeSince", (double)Property(controller, "Now"));
                     if (scenario == 3)
                     {
-                        // Instantiate the actual WinForms configuration dialog as
-                        // well, to catch constructor/layout errors on Windows.
-                        using (var dialog = (IDisposable)Create(assembly, "ReminderSettingsDialog", Field(settings, "Reminders"))) { }
+                        // Exercise the actual config grid: edit the disabled
+                        // preset's interval and click Save without checking On.
+                        using (var dialog = (Forms.Form)Create(assembly, "ReminderSettingsDialog", Field(settings, "Reminders")))
+                        {
+                            Exception dialogError = null;
+                            dialog.Shown += delegate
+                            {
+                                dialog.BeginInvoke(new Action(delegate
+                                {
+                                    try
+                                    {
+                                        var table = (Forms.DataGridView)Field(dialog, "table");
+                                        Assert(!Convert.ToBoolean(table.Rows[0].Cells[0].Value), "Water starts disabled.");
+                                        table.CurrentCell = table.Rows[0].Cells[3];
+                                        if (!table.IsCurrentCellInEditMode) table.BeginEdit(true);
+                                        var editor = table.EditingControl as Forms.TextBox;
+                                        Assert(editor != null, "Interval editor did not open.");
+                                        editor.Text = "1";
+                                        dialog.AcceptButton.PerformClick();
+                                        Assert(dialog.DialogResult == Forms.DialogResult.OK, "Save did not close config.");
+                                    }
+                                    catch (Exception ex) { dialogError = ex; dialog.Close(); }
+                                }));
+                            };
+                            Assert(dialog.ShowDialog() == Forms.DialogResult.OK && dialogError == null,
+                                "Editing and saving a one-minute reminder failed: " + dialogError);
+                            var definitions = (System.Collections.IList)Property(dialog, "Result");
+                            Assert((bool)Field(definitions[0], "Enabled") && (int)Field(definitions[0], "Minutes") == 1,
+                                "Editing interval did not opt in and save.");
+                            Invoke(controller, "ApplyReminderSettings", definitions);
+                        }
+                        // A manual mood and paused animation must not suppress
+                        // the scheduled card. No preview or scheduler time jump.
+                        Set(controller, "manualPose", Enum.Parse(assembly.GetType("Sob7iBuddy.Pose"), "Gaming"));
+                        Set(controller, "paused", true);
+                        clock.Restart();
+                        return;
                     }
                     object kind = Enum.Parse(assembly.GetType("Sob7iBuddy.ReminderKind"), scenario == 3 ? "Water" : scenario == 4 ? "Stretch" : "Custom");
+                    Set(controller, "manualPose", null);
                     if (scenario < 5) Invoke(controller, "PreviewReminder", kind);
                     else
                     {
@@ -125,6 +161,24 @@ internal static class VisualRegression
                 try
                 {
                     double seconds = clock.Elapsed.TotalSeconds;
+                    if (scenario == 3 && !scheduledShown)
+                    {
+                        var scheduledPopup = Field(controller, "reminderPopup") as Window;
+                        if (scheduledPopup == null || !scheduledPopup.IsVisible)
+                        {
+                            Assert(seconds < 75, "No automatic water reminder within 75 seconds of active use.");
+                            return;
+                        }
+                        Assert(seconds >= 59 && seconds <= 75, "One-minute schedule fired at unexpected time: " + N(seconds));
+                        Assert((bool)Field(controller, "paused"), "Animation pause was unexpectedly cleared.");
+                        Assert(scheduledPopup.Topmost, "Scheduled reminder is not above ordinary windows.");
+                        Console.WriteLine("One-minute water reminder appeared automatically after " + N(seconds) +
+                            "s with animation paused/manual mood. No preview used.");
+                        Set(controller, "paused", false);
+                        scheduledShown = true;
+                        clock.Restart();
+                        return;
+                    }
                     if (scenario == 2)
                     {
                         double now = (double)Property(controller, "Now");
@@ -245,6 +299,12 @@ internal static class VisualRegression
                         // Use the same callback the buttons invoke.
                         Invoke(controller, "DismissReminder", scenario == 4);
                         Assert(!((Window)Field(controller, "reminderPopup")).IsVisible, "Reminder button did not dismiss card.");
+                        if (scenario == 3)
+                        {
+                            double remaining = (double)Invoke(Field(controller, "reminders"), "RemainingSeconds", "water");
+                            Assert(remaining >= 59 && remaining <= 60, "Done did not reset the one-minute interval.");
+                            Assert(Field(controller, "manualPose") != null, "Reminder destroyed manual mood.");
+                        }
                         Console.WriteLine(names[scenario] + ": actual popup and pose displayed; dismissal succeeded.");
                         startCase();
                         return;

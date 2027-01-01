@@ -28,6 +28,7 @@ namespace Sob7iBuddy
         private readonly GamingSession gaming = new GamingSession();
         private readonly ReminderScheduler reminders = new ReminderScheduler();
         private ReminderPopup reminderPopup;
+        private readonly Forms.ToolStripMenuItem reminderStatusMenu;
         private ReminderDefinition visibleReminder;
         private bool reminderDialogOpen;
         private double reminderAnimationStart, lastReminderTick;
@@ -97,6 +98,10 @@ namespace Sob7iBuddy
             var configureReminders = new Forms.ToolStripMenuItem("Configure reminders...");
             configureReminders.Click += delegate { ConfigureReminders(); };
             reminderMenu.DropDownItems.Add(configureReminders);
+            reminderStatusMenu = new Forms.ToolStripMenuItem("Reminder status");
+            reminderStatusMenu.DropDownOpening += delegate { RefreshReminderStatus(); };
+            reminderMenu.DropDownItems.Add(reminderStatusMenu);
+            reminderMenu.DropDownOpening += delegate { RefreshReminderStatus(); };
             var previewWater = new Forms.ToolStripMenuItem("Preview water reminder");
             previewWater.Click += delegate { PreviewReminder(ReminderKind.Water); };
             reminderMenu.DropDownItems.Add(previewWater);
@@ -357,12 +362,49 @@ namespace Sob7iBuddy
                 using (var dialog = new ReminderSettingsDialog(settings.Reminders))
                     if (dialog.ShowDialog() == Forms.DialogResult.OK)
                     {
-                        settings.Reminders = dialog.Result;
-                        reminders.Configure(settings.Reminders);
-                        Save();
+                        ApplyReminderSettings(dialog.Result);
+                        Notify("Smart reminders", "Settings saved. Check Reminder status for your next alerts.");
                     }
             }
             finally { reminderDialogOpen = false; }
+        }
+
+        private void ApplyReminderSettings(System.Collections.Generic.List<ReminderDefinition> definitions)
+        {
+            settings.Reminders = definitions;
+            reminders.Configure(definitions);
+            lastReminderTick = Now;
+            Save();
+        }
+
+        private string ReminderBlockReason(double idleSeconds)
+        {
+            if (settings.SmartGaming && gaming.State == GamingState.Playing) return "waiting for game break";
+            if (idleSeconds >= SleepPolicy.IdleSeconds) return "waiting for activity";
+            if (!buddy.IsVisible) return "buddy hidden";
+            if (reminderDialogOpen) return "settings open";
+            if (buddy.IsPressed || drop.Active) return "waiting for landing";
+            return null;
+        }
+
+        private void RefreshReminderStatus()
+        {
+            reminderStatusMenu.DropDownItems.Clear();
+            string waiting = ReminderBlockReason(readSystemIdleSeconds());
+            foreach (var definition in settings.Reminders)
+            {
+                double? seconds = reminders.RemainingSeconds(definition.Id);
+                string status = "Off";
+                if (seconds.HasValue)
+                {
+                    int left = (int)Math.Ceiling(Math.Max(0, seconds.Value));
+                    status = left == 0 ? "Due" : string.Format("{0:D2}:{1:D2} remaining", left / 60, left % 60);
+                    if (waiting != null) status += " (" + waiting + ")";
+                }
+                string label = definition.Kind == ReminderKind.Custom ? definition.Message : definition.Kind.ToString();
+                if (label.Length > 28) label = label.Substring(0, 25) + "...";
+                reminderStatusMenu.DropDownItems.Add(new Forms.ToolStripMenuItem(label + ": " + status) { Enabled = false });
+            }
         }
 
         private void PreviewReminder(ReminderKind kind)
@@ -400,8 +442,8 @@ namespace Sob7iBuddy
             bool playing = settings.SmartGaming && gaming.State == GamingState.Playing;
             bool userHere = idleSeconds < SleepPolicy.IdleSeconds;
             bool count = userHere || playing;
-            bool present = userHere && !playing && buddy.IsVisible && !paused && !reminderDialogOpen
-                && !manualPose.HasValue && !buddy.IsPressed && !drop.Active;
+            // Moods and animation pause are visual options, not a reminder mute.
+            bool present = ReminderBlockReason(idleSeconds) == null;
             ReminderDefinition next = reminders.Advance(elapsed, count, present);
             if (next == null)
             {
@@ -509,13 +551,13 @@ namespace Sob7iBuddy
             }
             else if (paused) pose = manualPose ?? Pose.Idle;
             else if (reaction.HasValue && now < reactionEnd) pose = reaction.Value;
-            else if (manualPose.HasValue) { reaction = null; pose = manualPose.Value; }
             else if (visibleReminder != null)
             {
                 walking = false;
                 pose = visibleReminder.Kind == ReminderKind.Water ? Pose.Water :
                     visibleReminder.Kind == ReminderKind.Stretch ? Pose.Stretch : Pose.Idle;
             }
+            else if (manualPose.HasValue) { reaction = null; pose = manualPose.Value; }
             else if (settings.SmartGaming && gaming.State != GamingState.Normal)
             {
                 walking = false;

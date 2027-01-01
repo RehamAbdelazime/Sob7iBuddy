@@ -110,6 +110,14 @@ namespace Sob7iBuddy
             cooldown = 0;
         }
 
+        public double? RemainingSeconds(string id)
+        {
+            foreach (var e in entries)
+                if (string.Equals(e.Definition.Id, id, StringComparison.OrdinalIgnoreCase))
+                    return e.Remaining;
+            return null;
+        }
+
         public void Preview(ReminderDefinition definition)
         {
             if (definition != null && definition.IsValid) preview = definition;

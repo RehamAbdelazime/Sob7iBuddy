@@ -18,7 +18,9 @@ namespace Sob7iBuddy
                 var stretch = new ReminderDefinition("stretch", ReminderKind.Stretch, "Stretch", 2, true);
                 var custom = new ReminderDefinition("custom1", ReminderKind.Custom, "Custom | = ; رسالة", 3, true);
                 scheduler.Configure(new[] {water, stretch, custom});
+                A(scheduler.RemainingSeconds("water") == 60, "Enabled countdown starts at interval");
                 A(scheduler.Advance(59, true, true) == null, "Not due early");
+                A(scheduler.RemainingSeconds("water") == 1, "Remaining time tracks schedule");
                 A(scheduler.Advance(1000, false, false) == null, "Idle time not counted");
                 A(scheduler.Advance(0.9, true, true) == null, "Idle time did not advance timer");
                 A(scheduler.Advance(0.2, true, false) == null, "Due while gaming is queued silently");
@@ -38,6 +40,7 @@ namespace Sob7iBuddy
                 A(scheduler.Advance(1.1, true, true) == water, "Done interval expires");
                 scheduler.Dismiss(false);
                 scheduler.Configure(presets);
+                A(scheduler.RemainingSeconds("water") == null, "Disabled status has no countdown");
                 A(scheduler.Advance(10000, true, true) == null, "Disabled reminders never trigger");
                 scheduler.Preview(presets[0]);
                 A(scheduler.Advance(0, false, true) == presets[0], "Manual preview works even when disabled");

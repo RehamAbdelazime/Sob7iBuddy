@@ -11,7 +11,7 @@ $refs = @('WindowsBase.dll','PresentationCore.dll','PresentationFramework.dll') 
 }
 $output = Join-Path (Get-Location) 'dist\VisualRegression'
 New-Item -ItemType Directory -Path $output -Force | Out-Null
-& (Join-Path $fx 'csc.exe') /nologo /target:exe /langversion:5 "/out:$test" @refs "/reference:$(Join-Path $fx 'System.Xaml.dll')" $source
+& (Join-Path $fx 'csc.exe') /nologo /target:exe /langversion:5 "/out:$test" @refs "/reference:$(Join-Path $fx 'System.Xaml.dll')" "/reference:$(Join-Path $fx 'System.Windows.Forms.dll')" "/reference:$(Join-Path $fx 'System.Drawing.dll')" $source
 if ($LASTEXITCODE -ne 0) { throw 'Could not compile visual regression harness.' }
 & $test (Resolve-Path $Executable).Path $output
 if ($LASTEXITCODE -ne 0) { throw 'Actual WPF visual regression failed.' }

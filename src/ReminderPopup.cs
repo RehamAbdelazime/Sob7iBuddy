@@ -52,7 +52,8 @@ namespace Sob7iBuddy
             heading.Text = definition.Kind == ReminderKind.Water ? "Water break" :
                 definition.Kind == ReminderKind.Stretch ? "Stretch break" : "Reminder";
             message.Text = definition.Message;
-            Topmost = buddy.Topmost;
+            // A due notification must remain visible above normal application windows.
+            Topmost = true;
             if (!IsVisible) Show();
             UpdateLayout();
             Rect area = buddy.AreaAtCurrentPosition();

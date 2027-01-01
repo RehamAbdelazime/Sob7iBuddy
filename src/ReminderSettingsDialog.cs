@@ -32,7 +32,7 @@ namespace Sob7iBuddy
             layout.Controls.Add(new Label { Text = "Smart reminders", Font = new Font(Font, FontStyle.Bold), AutoSize = true }, 0, 0);
             layout.Controls.Add(new Label
             {
-                Text = "Enable the reminders you want. Intervals count active PC time.\nDuring games, Sob7i waits until a break; while you are away, reminders stay quiet.",
+                Text = "Changing an interval turns that reminder on. Uncheck On to disable.\nIntervals count active PC time; reminders wait during games and inactivity.",
                 AutoSize = true
             }, 0, 1);
 
@@ -49,6 +49,23 @@ namespace Sob7iBuddy
             table.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Message", FillWeight = 150, MaxInputLength = 120 });
             table.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Every (min)", FillWeight = 40, MaxInputLength = 4 });
             foreach (var reminder in reminders) AddRow(reminder);
+            // Checkbox edits are committed immediately; an interval edit is
+            // an explicit opt-in, without silently enabling unchanged presets.
+            table.CurrentCellDirtyStateChanged += delegate
+            {
+                if (table.IsCurrentCellDirty && table.CurrentCell is DataGridViewCheckBoxCell)
+                    table.CommitEdit(DataGridViewDataErrorContexts.Commit);
+            };
+            table.CellValueChanged += delegate(object sender, DataGridViewCellEventArgs e)
+            {
+                if (e.RowIndex < 0 || e.ColumnIndex != 3) return;
+                var row = table.Rows[e.RowIndex];
+                int interval;
+                if (row.Tag is ReminderDefinition &&
+                    int.TryParse(Convert.ToString(row.Cells[3].Value), out interval) &&
+                    interval >= 1 && interval <= 1440)
+                    row.Cells[0].Value = true;
+            };
             layout.Controls.Add(table, 0, 2);
 
             var tools = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false };
@@ -79,7 +96,9 @@ namespace Sob7iBuddy
             var cancel = new Button { Text = "Cancel", Width = 87, Height = 30, DialogResult = DialogResult.Cancel };
             save.Click += delegate
             {
-                table.EndEdit();
+                if (table.IsCurrentCellDirty &&
+                    !table.CommitEdit(DataGridViewDataErrorContexts.Commit)) return;
+                if (!table.EndEdit()) return;
                 var result = new List<ReminderDefinition>();
                 foreach (DataGridViewRow row in table.Rows)
                 {
