@@ -19,7 +19,7 @@ jobs:
       - name: Test Smart Reminders scheduling and preferences
         shell: cmd
         run: Test-Reminders.cmd
-      - name: Test pointer interactions and local OBS WebSocket protocol
+      - name: Test mouse interactions
         shell: cmd
         run: Test-Interactions.cmd
       - name: Test opt-in Windows startup registration

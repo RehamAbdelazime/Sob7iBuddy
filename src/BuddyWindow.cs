@@ -22,7 +22,7 @@ namespace Sob7iBuddy
         private Point downCursor, downWindow;
         private readonly Stopwatch pointerClock = Stopwatch.StartNew();
         private readonly ThrowTracker throwTracker = new ThrowTracker();
-        private bool pressed, dragging, clickThrough;
+        private bool pressed, dragging;
         private int spriteHeight;
 
         public event Action DragStarted;
@@ -32,12 +32,6 @@ namespace Sob7iBuddy
         public event Action MenuRequested;
         public bool IsDragging { get { return dragging; } }
         public bool IsPressed { get { return pressed; } }
-        public bool ClickThrough { get { return clickThrough; } }
-        public void SetClickThrough(bool enabled)
-        {
-            if (clickThrough == enabled || (enabled && pressed)) return;
-            clickThrough = Native.SetClickThrough(Handle, enabled);
-        }
         public Point PointerPosition() { return CursorDip(); }
         public IntPtr Handle { get { return new WindowInteropHelper(this).Handle; } }
 
@@ -83,7 +77,6 @@ namespace Sob7iBuddy
             LostMouseCapture += delegate { FinishPointer(false); };
             MouseRightButtonUp += delegate(object sender, MouseButtonEventArgs e)
             {
-                if (clickThrough) return;
                 e.Handled = true;
                 if (MenuRequested != null) MenuRequested();
             };
@@ -115,7 +108,7 @@ namespace Sob7iBuddy
             double sx = flip ? -1 : 1, sy = 1, angle = 0, offset = 0;
             if (pose == Pose.Idle || pose == Pose.Sleep || pose == Pose.Gaming || pose == Pose.Snack)
                 sy = 1 + 0.018 * Math.Sin(phase * 2.5);
-            if (pose == Pose.Gaming || pose == Pose.StreamGaming)
+            if (pose == Pose.Gaming)
             {
                 // Subtle concentration motion with feet still planted.
                 angle = 1.4 * Math.Sin(phase * 4.0);
@@ -128,7 +121,7 @@ namespace Sob7iBuddy
                 if (GamingSession.SnackFrame(phase) == 3)
                     sy = 1 + 0.012 * Math.Sin(phase * 19);
             }
-            if (pose == Pose.LookLeft || pose == Pose.LookRight || pose == Pose.LookUp || pose == Pose.Streaming || pose == Pose.Wave)
+            if (pose == Pose.LookLeft || pose == Pose.LookRight || pose == Pose.LookUp || pose == Pose.Wave)
                 sy = 1 + 0.012 * Math.Sin(phase * 3.0);
             if (pose == Pose.Startled)
             {
@@ -178,7 +171,7 @@ namespace Sob7iBuddy
         // taskbar when a wide pose is selected.
         private void FitSprite(Pose pose, BitmapSource bitmap)
         {
-            double targetHeight = spriteHeight * ((pose == Pose.Sleep || pose == Pose.Gaming || pose == Pose.Snack || pose == Pose.StreamGaming) ? 0.72 : pose == Pose.Stretch ? 1.07 : 1);
+            double targetHeight = spriteHeight * ((pose == Pose.Sleep || pose == Pose.Gaming || pose == Pose.Snack) ? 0.72 : pose == Pose.Stretch ? 1.07 : 1);
             double aspect = (double)bitmap.PixelWidth / bitmap.PixelHeight;
             double actualHeight = Math.Min(targetHeight, (Width - 12) / aspect);
             character.Width = actualHeight * aspect;
@@ -254,7 +247,7 @@ namespace Sob7iBuddy
 
         private void OnMouseDown(object sender, MouseButtonEventArgs e)
         {
-            if (pressed || clickThrough) return;
+            if (pressed) return;
             pressed = true;
             dragging = false;
             downCursor = CursorDip();

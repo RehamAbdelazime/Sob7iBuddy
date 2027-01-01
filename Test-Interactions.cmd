@@ -9,7 +9,7 @@ if not exist "%FX%\csc.exe" (
     exit /b 1
 )
 set "TEST_EXE=%TEMP%\Sob7iInteractionTests-%RANDOM%%RANDOM%.exe"
-"%FX%\csc.exe" /nologo /target:exe /out:"%TEST_EXE%" /langversion:5 /reference:"%FX%\System.Web.Extensions.dll" /reference:"%FX%\System.Security.dll" "src\PointerInteraction.cs" "src\ObsOptions.cs" "src\ObsClient.cs" "tests\InteractionTests.cs"
+"%FX%\csc.exe" /nologo /target:exe /out:"%TEST_EXE%" /langversion:5 "src\PointerInteraction.cs" "tests\InteractionTests.cs"
 if errorlevel 1 (
     popd
     exit /b 1

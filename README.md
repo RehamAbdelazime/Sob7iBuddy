@@ -29,13 +29,9 @@ Enabled by default. The buddy recognizes known game executables and common game-
 - Sob7i stays visible in windowed and compatible borderless games with **Always on top** enabled. It no longer auto-hides in fullscreen; **Hide Sob7i** remains available. The app only adjusts its own window order without taking keyboard focus. If exclusive fullscreen covers it, switch the game to Borderless Windowed.
 - Game recognition is heuristic and starts when a recognized game gets foreground focus; it does not claim to identify every game or to overlay exclusive fullscreen applications.
 
-## Mouse interaction and streamer mode
+## Mouse interaction
 
-- **Gaming click-through** is on by default: while a recognized game is focused, the layered mascot window passes pointer input through. Alt-Tab restores normal dragging and clicking. Use the tray to disable it.
-- **Mouse interaction** is on by default when idle on the desktop. Nearby movement changes the eyes, a quick approach startles Sob7i, and lingering nearby triggers a wave. Click to high-five/cheer. It is suspended during gameplay, streaming, reminders, dragging and animation pause.
-- **Streamer mode...** is opt-in. On the streaming computer, open OBS Studio 28+ and enable the authenticated WebSocket server under Tools. Enter its private LAN IPv4 address, port (default 4455), password and optional exact BRB scene name in Sob7i's tray settings. Keep authentication enabled; do not expose this port to the Internet.
-- A live broadcast puts Sob7i in headset mode; live gaming uses a seated headset/controller pose. The configured BRB scene triggers the snack pose when not actively gaming; a confirmed stream stop waves goodbye. A disconnected OBS returns to ordinary behavior. Reminders wait during active broadcasting until BRB or stop. No Twitch account integration or OBS control commands are used.
-- The observer uses an authenticated persistent WebSocket, reads stream and scene status every two seconds, and retries offline connections. The OBS password is protected with Windows DPAPI (current account); re-enter it after moving settings to a different Windows account or PC.
+- **Mouse interaction** is on by default when idle on the desktop. Nearby movement changes the eyes, a quick approach startles Sob7i, and lingering nearby triggers a wave. Click to high-five/cheer. It is suspended during gameplay, reminders, dragging and animation pause. Toggle it in the system tray.
 
 ## Smart reminders
 

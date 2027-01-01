@@ -118,18 +118,8 @@ internal static class VisualRegression
             Assert(Convert.ToString(Field(buddy, "displayed"), CultureInfo.InvariantCulture) == "Gaming",
                 "League was not recognized as gaming mode.");
             Assert(GetForegroundWindow() == beforeFocus, "Reordering the mascot changed foreground focus.");
-            Assert((bool)Property(buddy, "ClickThrough") && (GetWindowLong(buddyHwnd, -20) & 0x20) != 0,
-                "Native layered click-through style not enabled during game.");
-            Set(controller, "findGameForeground", new Func<int, IntPtr>(delegate { return IntPtr.Zero; }));
-            Invoke(controller, "Tick", null, EventArgs.Empty);
-            Assert(!(bool)Property(buddy, "ClickThrough") && (GetWindowLong(buddyHwnd, -20) & 0x20) == 0,
-                "Click-through did not clear immediately after Alt-Tab.");
-            Set(controller, "findGameForeground", new Func<int, IntPtr>(delegate { return gameHwnd; }));
-            Set(settings, "GamingClickThrough", false);
-            Invoke(controller, "Tick", null, EventArgs.Empty);
-            Assert(!(bool)Property(buddy, "ClickThrough"), "Gaming click-through opt-out ignored.");
-            Set(settings, "GamingClickThrough", true);
-            Console.WriteLine("Gaming click-through: real extended window style enabled, restored on focus loss, opt-out respected.");
+            Assert((GetWindowLong(buddyHwnd, -20) & 0x20) == 0,
+                "Game mascot must remain clickable.");
 
             // Respect the user's explicit topmost and visibility preferences.
             Set(settings, "Topmost", false); buddy.Topmost = false;
@@ -184,6 +174,7 @@ internal static class VisualRegression
                     label != "Hide in fullscreen on this monitor" && label != "Reminder status",
                     "Obsolete tray option still exposed: " + label);
             Assert(labels.Contains("Smart reminders..."), "Reminder settings missing from tray.");
+            Assert(labels.Contains("Mouse interaction") && !labels.Contains("Gaming click-through") && !labels.Contains("Streamer mode..."), "Rollback tray options incorrect.");
             Window buddy = (Window)Field(controller, "buddy");
             object physics = Field(controller, "drop");
             var root = (FrameworkElement)buddy.Content;
@@ -199,7 +190,6 @@ internal static class VisualRegression
             bool popupSeen = false, scheduledShown = false;
             var waveFrames = new HashSet<object>();
             Point pointerTarget = new Point();
-            object obsMonitor = Field(controller, "obs");
             var poses = new HashSet<string>();
             int scenario = -1, frame = 0, result = 0, gamePhase = 0;
             object simulatedGame = null;
@@ -208,8 +198,8 @@ internal static class VisualRegression
             double floor = 0, landedAt = -1, idleAt = -1, previousTop = 0;
             StreamWriter csv = null;
             string folder = null;
-            string[] names = { "standard-drop", "instant-top-release", "smart-gaming", "water-reminder", "stretch-reminder", "custom-reminder", "walk-cycle", "mouse-interaction", "streamer-mode" };
-            double[] times = { 2.5, 3.6, 6.8, 3.3, 3.5, 1.7, 4.4, 6.1, 7.0 };
+            string[] names = { "standard-drop", "instant-top-release", "smart-gaming", "water-reminder", "stretch-reminder", "custom-reminder", "walk-cycle", "mouse-interaction" };
+            double[] times = { 2.5, 3.6, 6.8, 3.3, 3.5, 1.7, 4.4, 6.1 };
 
             Action startCase = delegate
             {
@@ -236,27 +226,16 @@ internal static class VisualRegression
                     Invoke(controller, "ApplyGamingObservation", (double)Property(controller, "Now"), simulatedGame, false);
                     return;
                 }
-                if (scenario >= 7)
+                if (scenario == 7)
                 {
                     Set(settings, "AutoWalk", false);
                     Set(controller, "walking", false);
                     Set(controller, "reaction", null);
                     Set(controller, "manualPose", null);
                     Set(controller, "readSystemIdleSeconds", new Func<double>(delegate { return 0; }));
-                    if (scenario == 7)
-                    {
-                        Set(settings, "MouseInteraction", true);
-                        pointerTarget = new Point(buddy.Left+buddy.Width/2-180, buddy.Top+buddy.Height-108);
-                        Set(controller, "readPointer", new Func<Point>(delegate { return pointerTarget; }));
-                    }
-                    else
-                    {
-                        Set(settings, "MouseInteraction", false);
-                        Set(obsMonitor, "state", Enum.Parse(assembly.GetType("Sob7iBuddy.ObsState"), "Live"));
-                        using (var dialog = (Forms.Form)Create(assembly, "ObsSettingsDialog", Field(settings, "Obs"),
-                            Enum.Parse(assembly.GetType("Sob7iBuddy.ObsState"), "Live"))) { }
-                        Set(controller, "nextGameCheck", double.MaxValue);
-                    }
+                    Set(settings, "MouseInteraction", true);
+                    pointerTarget = new Point(buddy.Left+buddy.Width/2-180, buddy.Top+buddy.Height-108);
+                    Set(controller, "readPointer", new Func<Point>(delegate { return pointerTarget; }));
                     waveFrames.Clear();
                     clock.Restart();
                     return;
@@ -389,32 +368,6 @@ internal static class VisualRegression
                         else if (seconds < 1.2) pointerTarget = new Point(cx+180, cy);
                         else if (seconds < 1.8) pointerTarget = new Point(cx, cy-180);
                         else pointerTarget = new Point(cx+30, cy-40);
-                    }
-                    if (scenario == 8)
-                    {
-                        double now = (double)Property(controller, "Now");
-                        if (gamePhase == 0 && seconds >= 1.0)
-                        {
-                            simulatedGame = Create(assembly, "GameProcess", 23456, "League of Legends.exe", "");
-                            Invoke(controller, "ApplyGamingObservation", now, simulatedGame, false);
-                            gamePhase = 1;
-                        }
-                        if (gamePhase == 1 && seconds >= 2.5)
-                        {
-                            Invoke(controller, "ApplyGamingObservation", now, null, false);
-                            Set(obsMonitor, "state", Enum.Parse(assembly.GetType("Sob7iBuddy.ObsState"), "Break"));
-                            gamePhase = 2;
-                        }
-                        if (gamePhase == 2 && seconds >= 4.0)
-                        {
-                            Set(obsMonitor, "state", Enum.Parse(assembly.GetType("Sob7iBuddy.ObsState"), "Idle"));
-                            gamePhase = 3;
-                        }
-                        if (gamePhase == 3 && seconds >= 6.0)
-                        {
-                            Set(obsMonitor, "state", Enum.Parse(assembly.GetType("Sob7iBuddy.ObsState"), "Unavailable"));
-                            gamePhase = 4;
-                        }
                     }
                     if (scenario == 2)
                     {
@@ -549,14 +502,6 @@ internal static class VisualRegression
                             poses.Contains("Startled") && waveFrames.Count == 2,
                             "Mouse interaction artwork or two-frame wave missing: " + string.Join(", ", poses));
                         Console.WriteLine("Mouse interaction: three gaze directions, fast approach surprise, and two wave frames in actual WPF.");
-                        startCase();
-                        return;
-                    }
-                    if (scenario == 8)
-                    {
-                        Assert(poses.Contains("Streaming") && poses.Contains("StreamGaming") && poses.Contains("Snack") &&
-                            poses.Contains("Wave") && poses.Contains("Idle"), "Streamer transitions missing: " + string.Join(", ", poses));
-                        Console.WriteLine("Streamer: headset live and gaming, BRB snack, goodbye wave, disconnected idle in actual WPF (simulated OBS states).");
                         startCase();
                         return;
                     }

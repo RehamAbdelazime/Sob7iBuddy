@@ -7,7 +7,7 @@ using System.Windows.Media.Imaging;
 
 namespace Sob7iBuddy
 {
-    internal enum Pose { Idle, Walk, Sleep, Drag, Angry, Gaming, Celebrate, Fall, Land, Recover, Snack, Water, Stretch, LookLeft, LookRight, LookUp, Startled, Wave, Streaming, StreamGaming }
+    internal enum Pose { Idle, Walk, Sleep, Drag, Angry, Gaming, Celebrate, Fall, Land, Recover, Snack, Water, Stretch, LookLeft, LookRight, LookUp, Startled, Wave }
 
     internal sealed class SpriteLibrary
     {
@@ -78,7 +78,6 @@ namespace Sob7iBuddy
             sprites[Pose.LookLeft] = interactions[0]; sprites[Pose.LookRight] = interactions[1];
             sprites[Pose.LookUp] = interactions[2]; sprites[Pose.Startled] = interactions[3];
             sprites[Pose.Wave] = interactions[4]; waveFrames = new[] { interactions[4], interactions[5] };
-            sprites[Pose.Streaming] = interactions[6]; sprites[Pose.StreamGaming] = interactions[7];
         }
 
         public BitmapSource this[Pose pose] { get { return sprites[pose]; } }
@@ -105,19 +104,17 @@ namespace Sob7iBuddy
         {
             BitmapSource sheet = Load("Sob7iBuddy.Assets.interactions.png");
             int w = sheet.PixelWidth / 4, h = sheet.PixelHeight / 2;
-            var frames = new BitmapSource[8];
+            var frames = new BitmapSource[6];
             int left = w, top = h, right = 0, bottom = 0;
             for (int i = 0; i < frames.Length; i++)
             {
                 frames[i] = new CroppedBitmap(sheet, new Int32Rect((i % 4) * w, (i / 4) * h, w, h));
-                if (i == 7) continue;
                 Int32Rect b = OpaqueBounds(frames[i]);
                 left = Math.Min(left, b.X); top = Math.Min(top, b.Y);
                 right = Math.Max(right, b.X+b.Width); bottom = Math.Max(bottom, b.Y+b.Height);
             }
             var standingCrop = new Int32Rect(left, top, right-left, bottom-top);
-            for (int i = 0; i < 7; i++) frames[i] = Crop(frames[i], standingCrop);
-            frames[7] = Trim(frames[7]); // Seated streamer uses the gaming pose's size.
+            for (int i = 0; i < frames.Length; i++) frames[i] = Crop(frames[i], standingCrop);
             return frames;
         }
 

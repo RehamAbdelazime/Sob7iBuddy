@@ -14,7 +14,6 @@ namespace Sob7iBuddy
     {
         private const int GWL_EXSTYLE = -20;
         private const int WS_EX_TOOLWINDOW = 0x80;
-        private const int WS_EX_TRANSPARENT = 0x20;
         private const int WS_EX_APPWINDOW = 0x40000;
         private const int WS_EX_NOACTIVATE = 0x08000000;
 
@@ -48,21 +47,6 @@ namespace Sob7iBuddy
             SetWindowLong(hwnd, GWL_EXSTYLE, (styles | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) & ~WS_EX_APPWINDOW);
             // SWP_FRAMECHANGED, NOSIZE, NOMOVE, NOZORDER, NOACTIVATE.
             SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0, 0x0037);
-        }
-
-        // A layered desktop window with WS_EX_TRANSPARENT lets Windows
-        // route pointer input to the window underneath, without input hooks.
-        public static bool SetClickThrough(IntPtr hwnd, bool enabled)
-        {
-            if (hwnd == IntPtr.Zero) return false;
-            int existing = GetWindowLong(hwnd, GWL_EXSTYLE);
-            int desired = enabled ? existing | WS_EX_TRANSPARENT : existing & ~WS_EX_TRANSPARENT;
-            if (existing != desired)
-            {
-                SetWindowLong(hwnd, GWL_EXSTYLE, desired);
-                SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0, 0x0037);
-            }
-            return (GetWindowLong(hwnd, GWL_EXSTYLE) & WS_EX_TRANSPARENT) != 0;
         }
 
         public static TimeSpan SystemIdle
