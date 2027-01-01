@@ -32,7 +32,7 @@ namespace Sob7iBuddy
         private bool reminderDialogOpen;
         private double reminderAnimationStart, lastReminderTick;
         private double nextGameCheck, gameAnimationStart, normalModeSince;
-        private Func<bool> readForegroundFullscreen;
+        private Func<int, IntPtr> findGameForeground = Native.ForegroundWindowForProcess;
         private Func<double> readSystemIdleSeconds = delegate { return Native.SystemIdle.TotalSeconds; };
         private readonly Forms.ToolStripMenuItem smartGamingItem, removeGamesMenu;
         private static readonly TimeSpan NormalTick = TimeSpan.FromMilliseconds(50);
@@ -42,9 +42,9 @@ namespace Sob7iBuddy
         private readonly Forms.ToolStripMenuItem[] sizeItems = new Forms.ToolStripMenuItem[4];
         private readonly int[] sizes = { 100, 150, 200, 250 };
 
-        private bool disposed, hidden, fullscreenHidden, paused, walking;
+        private bool disposed, hidden, paused, walking;
         private Pose? manualPose, reaction;
-        private double reactionStart, reactionEnd, walkEnd, nextWalk, lastFrame, nextFullscreenCheck, lastTap;
+        private double reactionStart, reactionEnd, walkEnd, nextWalk, lastFrame, nextGameLayerCheck, lastTap;
         private int tapCount, direction = 1;
         private double walkDistance;
 
@@ -56,7 +56,6 @@ namespace Sob7iBuddy
             reminders.Configure(settings.Reminders);
             buddy = new BuddyWindow(new SpriteLibrary(), settings);
             app.MainWindow = buddy;
-            readForegroundFullscreen = delegate { return Native.ForegroundIsFullscreen(buddy.Handle); };
             buddy.DragStarted += delegate
             {
                 drop.Cancel();
@@ -416,7 +415,7 @@ namespace Sob7iBuddy
 
         private void UpdateVisibility()
         {
-            bool visible = !hidden && !fullscreenHidden;
+            bool visible = !hidden;
             if (visible && !buddy.IsVisible) { buddy.Show(); buddy.DockToFloor(); ScheduleWalk(); }
             else if (!visible && buddy.IsVisible)
             {
@@ -468,13 +467,15 @@ namespace Sob7iBuddy
             lastFrame = now;
             if (settings.AutoUpdate && updater.Configured && !updateRunning && now >= nextUpdateCheck)
                 CheckUpdates(false);
-            // Keep tracking games even while the buddy is hidden in fullscreen.
+            // Track games even if the user manually hid the buddy. A screen-
+            // filling game is not a reason to hide the mascot automatically.
             PollGaming(now);
-            if (now >= nextFullscreenCheck)
+            if (now >= nextGameLayerCheck)
             {
-                nextFullscreenCheck = now + 0.75;
-                bool suppress = !buddy.IsPressed && !drop.Active && readForegroundFullscreen();
-                if (suppress != fullscreenHidden) { fullscreenHidden = suppress; UpdateVisibility(); }
+                nextGameLayerCheck = now + 0.75;
+                if (settings.Topmost && buddy.IsVisible && !menu.Visible && !reminderDialogOpen &&
+                    settings.SmartGaming && gaming.State == GamingState.Playing && gaming.CurrentGame != null)
+                    Native.KeepAboveWindow(buddy.Handle, findGameForeground(gaming.CurrentGame.Id));
             }
             double idleSeconds = readSystemIdleSeconds();
             PollReminders(now, idleSeconds);

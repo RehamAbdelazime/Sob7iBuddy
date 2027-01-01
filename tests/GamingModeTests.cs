@@ -19,6 +19,10 @@ namespace Sob7iBuddy
                 var steamGame = new GameProcess(12, "SomeGame", @"D:\SteamLibrary\steamapps\common\Some Game\SomeGame.exe");
                 var launcher = new GameProcess(13, "EpicGamesLauncher", @"C:\Epic Games\Launcher\Portal\EpicGamesLauncher.exe");
                 Assert(GameRecognition.IsGame(game, custom), "Known game without path (protected process)");
+                Assert(GameRecognition.IsGame(new GameProcess(14, "League of Legends.exe", ""), custom),
+                    "League match process recognized even without access to its path");
+                Assert(!GameRecognition.IsGame(new GameProcess(15, "LeagueClientUx.exe", ""), custom),
+                    "League lobby/client not mistaken for a match");
                 Assert(GameRecognition.IsGame(steamGame, custom), "Common Steam installation");
                 Assert(!GameRecognition.IsGame(browser, custom), "Browser not a game, even fullscreen");
                 Assert(!GameRecognition.IsGame(launcher, custom), "Epic launcher excluded");

@@ -35,14 +35,10 @@ namespace Sob7iBuddy
         private static extern bool QueryFullProcessImageName(IntPtr process, int flags, StringBuilder path, ref int size);
         [DllImport("kernel32.dll")]
         private static extern bool CloseHandle(IntPtr handle);
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-        private static extern int GetClassName(IntPtr hwnd, StringBuilder name, int maxCount);
         [DllImport("user32.dll")]
-        private static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
+        private static extern IntPtr GetWindow(IntPtr hwnd, uint command);
         [StructLayout(LayoutKind.Sequential)]
         private struct LASTINPUTINFO { public uint size; public uint tick; }
-        [StructLayout(LayoutKind.Sequential)]
-        private struct RECT { public int left, top, right, bottom; }
 
         public static void ConfigureToolWindow(Window window)
         {
@@ -117,22 +113,37 @@ namespace Sob7iBuddy
             catch (SecurityException) { return true; }
         }
 
-        public static bool ForegroundIsFullscreen(IntPtr ownWindow)
+        public static IntPtr ForegroundWindowForProcess(int gameId)
         {
-            var fg = GetForegroundWindow();
-            if (fg == IntPtr.Zero || fg == ownWindow) return false;
-            var name = new StringBuilder(128);
-            GetClassName(fg, name, name.Capacity);
-            string cls = name.ToString();
-            if (cls == "Progman" || cls == "WorkerW" || cls == "Shell_TrayWnd" || cls == "Shell_SecondaryTrayWnd") return false;
-            RECT r;
-            if (!GetWindowRect(fg, out r)) return false;
-            var foregroundScreen = Forms.Screen.FromHandle(fg);
-            if (ownWindow != IntPtr.Zero && !string.Equals(foregroundScreen.DeviceName,
-                Forms.Screen.FromHandle(ownWindow).DeviceName, StringComparison.OrdinalIgnoreCase)) return false;
-            var screen = foregroundScreen.Bounds;
-            return r.left <= screen.Left + 2 && r.top <= screen.Top + 2
-                && r.right >= screen.Right - 2 && r.bottom >= screen.Bottom - 2;
+            IntPtr foreground = GetForegroundWindow();
+            if (foreground == IntPtr.Zero || gameId <= 0) return IntPtr.Zero;
+            uint pid;
+            GetWindowThreadProcessId(foreground, out pid);
+            return pid == (uint)gameId ? foreground : IntPtr.Zero;
+        }
+
+        // A borderless game may move itself to the top of the ordinary window
+        // stack. Only raise our own topmost window if that exact game is above
+        // it on the same monitor. Never activate a window, inject, hook or
+        // interact with the game's rendering process.
+        public static void KeepAboveWindow(IntPtr own, IntPtr gameWindow)
+        {
+            if (own == IntPtr.Zero || gameWindow == IntPtr.Zero || own == gameWindow) return;
+            if (!string.Equals(Forms.Screen.FromHandle(own).DeviceName,
+                Forms.Screen.FromHandle(gameWindow).DeviceName, StringComparison.OrdinalIgnoreCase)) return;
+            const uint previous = 3; // GW_HWNDPREV
+            IntPtr candidate = GetWindow(own, previous);
+            for (int i = 0; candidate != IntPtr.Zero && i < 256; i++)
+            {
+                if (candidate == gameWindow)
+                {
+                    // HWND_TOPMOST, SWP_NOACTIVATE | SWP_NOOWNERZORDER |
+                    // SWP_NOSIZE | SWP_NOMOVE. Do not steal keyboard focus.
+                    SetWindowPos(own, new IntPtr(-1), 0, 0, 0, 0, 0x0213);
+                    return;
+                }
+                candidate = GetWindow(candidate, previous);
+            }
         }
     }
 }

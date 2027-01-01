@@ -4,6 +4,8 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Windows.Interop;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -37,6 +39,80 @@ internal static class VisualRegression
         }
     }
 
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindow(IntPtr hwnd, uint command);
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+
+    private static bool Above(IntPtr upper, IntPtr lower)
+    {
+        IntPtr p = GetWindow(lower, 3);
+        for (int i = 0; p != IntPtr.Zero && i < 256; i++, p = GetWindow(p, 3))
+            if (p == upper) return true;
+        return false;
+    }
+
+    private static void TestGameOverlay(Assembly assembly, object controller, object settings, Window buddy)
+    {
+        // A real screen-filling WPF window simulates a borderless, topmost game.
+        // Only the game identity/foreground lookup is simulated. Native z-order,
+        // the actual mascot window, and controller visibility logic are real.
+        var cover = new Window { WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize,
+            WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0,
+            Width = SystemParameters.PrimaryScreenWidth, Height = SystemParameters.PrimaryScreenHeight,
+            Topmost = true, ShowActivated = false, ShowInTaskbar = false, Background = Brushes.DarkSlateGray };
+        try
+        {
+            cover.Show();
+            IntPtr gameHwnd = new WindowInteropHelper(cover).Handle;
+            IntPtr buddyHwnd = new WindowInteropHelper(buddy).Handle;
+            Assert(SetWindowPos(gameHwnd, new IntPtr(-1), 0, 0, 0, 0, 0x0213), "Could not raise simulated game.");
+            Assert(Above(gameHwnd, buddyHwnd), "Simulated game did not cover the mascot.");
+            object game = Create(assembly, "GameProcess", 12345, "League of Legends.exe", "");
+            Set(controller, "nextGameCheck", double.MaxValue);
+            Set(controller, "findGameForeground", new Func<int, IntPtr>(delegate(int pid)
+            {
+                Assert(pid == 12345, "Wrong tracked game.");
+                return gameHwnd;
+            }));
+            Invoke(controller, "ApplyGamingObservation", (double)Property(controller, "Now"), game, false);
+            Set(controller, "nextGameLayerCheck", 0.0);
+            IntPtr beforeFocus = GetForegroundWindow();
+            Invoke(controller, "Tick", null, EventArgs.Empty);
+            Assert(buddy.IsVisible && Above(buddyHwnd, gameHwnd), "Mascot disappeared or stayed behind borderless game.");
+            Assert(Convert.ToString(Field(buddy, "displayed"), CultureInfo.InvariantCulture) == "Gaming",
+                "League was not recognized as gaming mode.");
+            Assert(GetForegroundWindow() == beforeFocus, "Reordering the mascot changed foreground focus.");
+
+            // Respect the user's explicit topmost and visibility preferences.
+            Set(settings, "Topmost", false); buddy.Topmost = false;
+            SetWindowPos(gameHwnd, new IntPtr(-1), 0, 0, 0, 0, 0x0213);
+            Set(controller, "nextGameLayerCheck", 0.0);
+            Invoke(controller, "Tick", null, EventArgs.Empty);
+            Assert(Above(gameHwnd, buddyHwnd), "Topmost preference was overridden.");
+            Set(settings, "Topmost", true); buddy.Topmost = true;
+            Invoke(controller, "ToggleVisibility");
+            Set(controller, "nextGameLayerCheck", 0.0);
+            Invoke(controller, "Tick", null, EventArgs.Empty);
+            Assert(!buddy.IsVisible, "Manual hide was overridden by gaming.");
+            Invoke(controller, "ToggleVisibility");
+            Assert(buddy.IsVisible, "Manual show did not restore mascot.");
+            Invoke(controller, "ApplyGamingObservation", (double)Property(controller,"Now"), null, false);
+            Set(controller, "nextGameLayerCheck", 0.0);
+            Invoke(controller, "Tick", null, EventArgs.Empty);
+            Assert(buddy.IsVisible, "Mascot auto-hid in a non-game fullscreen window.");
+            Console.WriteLine("Borderless game: League recognized; actual mascot raised without focus change; manual hide/topmost respected.");
+        }
+        finally
+        {
+            cover.Close();
+            Set(controller, "findGameForeground", new Func<int, IntPtr>(delegate { return IntPtr.Zero; }));
+            Set(controller, "nextGameCheck", 0.0);
+        }
+    }
+
     [STAThread]
     private static int Main(string[] args)
     {
@@ -54,7 +130,6 @@ internal static class VisualRegression
             Set(settings, "AutoUpdate", false);
             object updater = Create(assembly, "UpdateService", Path.GetDirectoryName(exe));
             controller = (IDisposable)Create(assembly, "BuddyController", app, settings, updater);
-            Set(controller, "readForegroundFullscreen", new Func<bool>(delegate { return false; }));
             // Test the real tray menu, including nested entries.
             var labels = new List<string>();
             CollectLabels(((Forms.ContextMenuStrip)Field(controller, "menu")).Items, labels);
@@ -124,16 +199,6 @@ internal static class VisualRegression
                     Invoke(buddy, "SetSize", 150);
                     area = (Rect)Invoke(buddy, "AreaAtCurrentPosition");
                     floor = Math.Max(area.Top, area.Bottom - buddy.Height);
-                    // Test automatic fullscreen suppression now that the tray
-                    // option is gone, using the real controller with a fake signal.
-                    Set(controller, "readForegroundFullscreen", new Func<bool>(delegate { return true; }));
-                    Set(controller, "nextFullscreenCheck", 0.0);
-                    Invoke(controller, "Tick", null, EventArgs.Empty);
-                    Assert(!buddy.IsVisible, "Fullscreen did not hide buddy.");
-                    Set(controller, "readForegroundFullscreen", new Func<bool>(delegate { return false; }));
-                    Set(controller, "nextFullscreenCheck", 0.0);
-                    Invoke(controller, "Tick", null, EventArgs.Empty);
-                    Assert(buddy.IsVisible, "Buddy did not return after fullscreen.");
                     buddy.Top = floor;
                     walkMax = area.Right - buddy.Width;
                     // Start a rightward walk near the screen edge so the actual
@@ -417,7 +482,7 @@ internal static class VisualRegression
             };
             app.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(delegate
             {
-                try { startCase(); capture.Start(); }
+                try { TestGameOverlay(assembly, controller, settings, buddy); startCase(); capture.Start(); }
                 catch (Exception ex) { result = 1; Console.Error.WriteLine(ex); app.Shutdown(); }
             }));
             app.Run();
