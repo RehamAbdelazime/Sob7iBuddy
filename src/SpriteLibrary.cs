@@ -7,7 +7,7 @@ using System.Windows.Media.Imaging;
 
 namespace Sob7iBuddy
 {
-    internal enum Pose { Idle, WalkA, WalkB, Sleep, Drag, Angry, Gaming, Celebrate, Fall, Land, Recover, Snack }
+    internal enum Pose { Idle, WalkA, WalkB, Sleep, Drag, Angry, Gaming, Celebrate, Fall, Land, Recover, Snack, Water, Stretch }
 
     internal sealed class SpriteLibrary
     {
@@ -15,6 +15,7 @@ namespace Sob7iBuddy
         private readonly BitmapSource celebrateHigh;
         private readonly BitmapSource[] airFrames;
         private readonly BitmapSource[] snackFrames;
+        private readonly BitmapSource[] waterFrames, stretchFrames;
 
         public SpriteLibrary()
         {
@@ -66,6 +67,11 @@ namespace Sob7iBuddy
             sprites[Pose.Fall] = airFrames[0];
             snackFrames = LoadSnackFrames();
             sprites[Pose.Snack] = snackFrames[0];
+            BitmapSource reminderSheet = Load("Sob7iBuddy.Assets.reminders.png");
+            waterFrames = LoadReminderPair(reminderSheet, false);
+            stretchFrames = LoadReminderPair(reminderSheet, true);
+            sprites[Pose.Water] = waterFrames[0];
+            sprites[Pose.Stretch] = stretchFrames[0];
         }
 
         public BitmapSource this[Pose pose] { get { return sprites[pose]; } }
@@ -81,6 +87,8 @@ namespace Sob7iBuddy
             if (pose == Pose.Celebrate && CheerLift(phase) >= 0.5) return celebrateHigh;
             if (pose == Pose.Fall) return airFrames[FallAnimation.FrameIndex(phase)];
             if (pose == Pose.Snack) return snackFrames[GamingSession.SnackFrame(phase)];
+            if (pose == Pose.Water) return waterFrames[ReminderAnimation.Frame(ReminderKind.Water, phase)];
+            if (pose == Pose.Stretch) return stretchFrames[ReminderAnimation.Frame(ReminderKind.Stretch, phase)];
             return sprites[pose];
         }
 
@@ -152,6 +160,34 @@ namespace Sob7iBuddy
                 canvas.Render(drawing);
                 canvas.Freeze();
                 result[i] = canvas;
+            }
+            return result;
+        }
+
+        private static BitmapSource[] LoadReminderPair(BitmapSource sheet, bool bottomRow)
+        {
+            // The artwork has a transparent horizontal gutter at y=620,
+            // rather than the mathematical midpoint.
+            int split = 620;
+            int y = bottomRow ? split : 0;
+            int height = bottomRow ? sheet.PixelHeight-split : split;
+            var trimmed = new BitmapSource[2];
+            int w = 0, h = 0;
+            for (int i = 0; i < 2; i++)
+            {
+                int x0 = sheet.PixelWidth*i/2, x1 = sheet.PixelWidth*(i+1)/2;
+                trimmed[i] = Trim(new CroppedBitmap(sheet, new Int32Rect(x0, y, x1-x0, height)));
+                w = Math.Max(w, trimmed[i].PixelWidth); h = Math.Max(h, trimmed[i].PixelHeight);
+            }
+            var result = new BitmapSource[2];
+            for (int i = 0; i < 2; i++)
+            {
+                var sprite = trimmed[i];
+                var drawing = new DrawingVisual();
+                using (DrawingContext dc = drawing.RenderOpen())
+                    dc.DrawImage(sprite, new Rect((w-sprite.PixelWidth)/2.0,h-sprite.PixelHeight,sprite.PixelWidth,sprite.PixelHeight));
+                var canvas = new RenderTargetBitmap(w,h,96,96,PixelFormats.Pbgra32);
+                canvas.Render(drawing); canvas.Freeze(); result[i] = canvas;
             }
             return result;
         }

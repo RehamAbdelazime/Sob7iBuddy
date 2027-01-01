@@ -26,6 +26,11 @@ namespace Sob7iBuddy
         private readonly Random random = new Random();
         private readonly DropPhysics drop = new DropPhysics();
         private readonly GamingSession gaming = new GamingSession();
+        private readonly ReminderScheduler reminders = new ReminderScheduler();
+        private ReminderPopup reminderPopup;
+        private ReminderDefinition visibleReminder;
+        private bool reminderDialogOpen;
+        private double reminderAnimationStart, lastReminderTick;
         private double nextGameCheck, gameAnimationStart, normalModeSince;
         private Func<double> readSystemIdleSeconds = delegate { return Native.SystemIdle.TotalSeconds; };
         private readonly Forms.ToolStripMenuItem smartGamingItem, removeGamesMenu;
@@ -45,6 +50,7 @@ namespace Sob7iBuddy
             app = application;
             settings = options;
             updater = updateService;
+            reminders.Configure(settings.Reminders);
             buddy = new BuddyWindow(new SpriteLibrary(), settings);
             app.MainWindow = buddy;
             buddy.DragStarted += delegate
@@ -87,6 +93,17 @@ namespace Sob7iBuddy
             Item("Add game executable...", AddCustomGame);
             removeGamesMenu = new Forms.ToolStripMenuItem("Remove custom game");
             menu.Items.Add(removeGamesMenu);
+            var reminderMenu = new Forms.ToolStripMenuItem("Smart reminders");
+            var configureReminders = new Forms.ToolStripMenuItem("Configure reminders...");
+            configureReminders.Click += delegate { ConfigureReminders(); };
+            reminderMenu.DropDownItems.Add(configureReminders);
+            var previewWater = new Forms.ToolStripMenuItem("Preview water reminder");
+            previewWater.Click += delegate { PreviewReminder(ReminderKind.Water); };
+            reminderMenu.DropDownItems.Add(previewWater);
+            var previewStretch = new Forms.ToolStripMenuItem("Preview stretch reminder");
+            previewStretch.Click += delegate { PreviewReminder(ReminderKind.Stretch); };
+            reminderMenu.DropDownItems.Add(previewStretch);
+            menu.Items.Add(reminderMenu);
             var sizeMenu = new Forms.ToolStripMenuItem("Size");
             for (int i = 0; i < sizes.Length; i++)
             {
@@ -108,6 +125,8 @@ namespace Sob7iBuddy
             AddAction(mode, "Automatic", null);
             AddAction(mode, "Gaming", Pose.Gaming);
             AddAction(mode, "Snack break", Pose.Snack);
+            AddAction(mode, "Drink water", Pose.Water);
+            AddAction(mode, "Stretch", Pose.Stretch);
             AddAction(mode, "Sleep", Pose.Sleep);
             AddAction(mode, "Angry", Pose.Angry);
             AddAction(mode, "Celebrate", Pose.Celebrate);
@@ -329,6 +348,81 @@ namespace Sob7iBuddy
             RefreshMenu();
         }
 
+        private void ConfigureReminders()
+        {
+            reminderDialogOpen = true;
+            HideReminder();
+            try
+            {
+                using (var dialog = new ReminderSettingsDialog(settings.Reminders))
+                    if (dialog.ShowDialog() == Forms.DialogResult.OK)
+                    {
+                        settings.Reminders = dialog.Result;
+                        reminders.Configure(settings.Reminders);
+                        Save();
+                    }
+            }
+            finally { reminderDialogOpen = false; }
+        }
+
+        private void PreviewReminder(ReminderKind kind)
+        {
+            foreach (var definition in settings.Reminders)
+                if (definition.Kind == kind)
+                {
+                    reminders.Preview(definition);
+                    paused = false;
+                    manualPose = null;
+                    reaction = null;
+                    return;
+                }
+        }
+
+        private void HideReminder()
+        {
+            visibleReminder = null;
+            if (reminderPopup != null && reminderPopup.IsVisible) reminderPopup.Hide();
+        }
+
+        private void DismissReminder(bool snooze)
+        {
+            reminders.Dismiss(snooze);
+            HideReminder();
+            ScheduleWalk();
+            if (!snooze) SetReaction(Pose.Celebrate, 1.0);
+        }
+
+        private void PollReminders(double now, double idleSeconds)
+        {
+            // A long suspension never becomes a giant active-time increment.
+            double elapsed = Math.Min(1.0, Math.Max(0, now - lastReminderTick));
+            lastReminderTick = now;
+            bool playing = settings.SmartGaming && gaming.State == GamingState.Playing;
+            bool userHere = idleSeconds < SleepPolicy.IdleSeconds;
+            bool count = userHere || playing;
+            bool present = userHere && !playing && buddy.IsVisible && !paused && !reminderDialogOpen
+                && !manualPose.HasValue && !buddy.IsPressed && !drop.Active;
+            ReminderDefinition next = reminders.Advance(elapsed, count, present);
+            if (next == null)
+            {
+                if (visibleReminder != null) HideReminder();
+                return;
+            }
+            if (visibleReminder != next || reminderPopup == null || !reminderPopup.IsVisible)
+            {
+                visibleReminder = next;
+                reminderAnimationStart = now;
+                walking = false;
+                reaction = null;
+                if (reminderPopup == null)
+                {
+                    reminderPopup = new ReminderPopup();
+                    reminderPopup.Dismissed += DismissReminder;
+                }
+                reminderPopup.Present(next, buddy);
+            }
+        }
+
         private void UpdateVisibility()
         {
             bool visible = !hidden && !fullscreenHidden;
@@ -336,6 +430,7 @@ namespace Sob7iBuddy
             else if (!visible && buddy.IsVisible)
             {
                 walking = false;
+                HideReminder();
                 buddy.Hide();
                 drop.Cancel();
                 if (timer != null) timer.Interval = NormalTick;
@@ -390,6 +485,8 @@ namespace Sob7iBuddy
                 bool suppress = settings.HideInFullscreen && !buddy.IsDragging && Native.ForegroundIsFullscreen(buddy.Handle);
                 if (suppress != fullscreenHidden) { fullscreenHidden = suppress; UpdateVisibility(); }
             }
+            double idleSeconds = readSystemIdleSeconds();
+            PollReminders(now, idleSeconds);
             if (!buddy.IsVisible) return;
             TimeSpan interval = drop.Active || buddy.IsDragging ? FallingTick : NormalTick;
             if (timer.Interval != interval) timer.Interval = interval;
@@ -413,13 +510,19 @@ namespace Sob7iBuddy
             else if (paused) pose = manualPose ?? Pose.Idle;
             else if (reaction.HasValue && now < reactionEnd) pose = reaction.Value;
             else if (manualPose.HasValue) { reaction = null; pose = manualPose.Value; }
+            else if (visibleReminder != null)
+            {
+                walking = false;
+                pose = visibleReminder.Kind == ReminderKind.Water ? Pose.Water :
+                    visibleReminder.Kind == ReminderKind.Stretch ? Pose.Stretch : Pose.Idle;
+            }
             else if (settings.SmartGaming && gaming.State != GamingState.Normal)
             {
                 walking = false;
                 reaction = null;
                 pose = gaming.State == GamingState.Break ? Pose.Snack : Pose.Gaming;
             }
-            else if (SleepPolicy.ShouldSleep(now, readSystemIdleSeconds(), normalModeSince)) { walking = false; pose = Pose.Sleep; }
+            else if (SleepPolicy.ShouldSleep(now, idleSeconds, normalModeSince)) { walking = false; pose = Pose.Sleep; }
             else
             {
                 reaction = null;
@@ -454,6 +557,8 @@ namespace Sob7iBuddy
                 ? 0 : (pose == Pose.Celebrate ? Math.Max(0, now - reactionStart) : now);
             if ((pose == Pose.Gaming || pose == Pose.Snack) && !paused)
                 phase = Math.Max(0, now - gameAnimationStart);
+            if ((pose == Pose.Water || pose == Pose.Stretch) && !paused)
+                phase = Math.Max(0, now - (visibleReminder != null ? reminderAnimationStart : gameAnimationStart));
             if (pose == Pose.Fall) phase = drop.AirElapsed;
             if (pose == Pose.Land || pose == Pose.Recover) phase = drop.LandingElapsed;
             buddy.Display(pose, phase, direction,
@@ -471,6 +576,7 @@ namespace Sob7iBuddy
         {
             timer.Stop();
             tray.Visible = false;
+            if (reminderPopup != null) { reminderPopup.Close(); reminderPopup = null; }
             buddy.Close();
             app.Shutdown();
         }
@@ -480,6 +586,8 @@ namespace Sob7iBuddy
             if (disposed) return;
             disposed = true;
             timer.Stop();
+            if (reminderPopup != null && !app.Dispatcher.HasShutdownStarted)
+                reminderPopup.Close();
             tray.Visible = false; tray.Dispose(); menu.Dispose(); icon.Dispose();
         }
     }

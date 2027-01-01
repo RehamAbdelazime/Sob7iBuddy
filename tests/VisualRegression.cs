@@ -51,6 +51,8 @@ internal static class VisualRegression
             var clock = new Stopwatch();
             var airFrames = new HashSet<object>();
             var snackFrames = new HashSet<object>();
+            var reminderFrames = new HashSet<object>();
+            bool popupSeen = false;
             var poses = new HashSet<string>();
             int scenario = -1, frame = 0, result = 0, gamePhase = 0;
             object simulatedGame = null;
@@ -59,8 +61,8 @@ internal static class VisualRegression
             double floor = 0, landedAt = -1, idleAt = -1, previousTop = 0;
             StreamWriter csv = null;
             string folder = null;
-            string[] names = { "standard-drop", "instant-top-release", "smart-gaming" };
-            double[] times = { 2.5, 3.6, 6.8 };
+            string[] names = { "standard-drop", "instant-top-release", "smart-gaming", "water-reminder", "stretch-reminder", "custom-reminder" };
+            double[] times = { 2.5, 3.6, 6.8, 3.3, 3.5, 1.7 };
 
             Action startCase = delegate
             {
@@ -71,11 +73,11 @@ internal static class VisualRegression
                 Directory.CreateDirectory(folder);
                 csv = new StreamWriter(Path.Combine(folder, "telemetry.csv"));
                 csv.WriteLine("frame,seconds,pose,left,top,floor,airborne,landing,alpha_count,alpha_left,alpha_top,alpha_right,alpha_bottom");
-                frame = 0; airFrames.Clear(); snackFrames.Clear(); poses.Clear(); touched = false; landedAt = idleAt = -1; gamePhase = 0;
+                frame = 0; airFrames.Clear(); snackFrames.Clear(); reminderFrames.Clear(); popupSeen = false; poses.Clear(); touched = false; landedAt = idleAt = -1; gamePhase = 0;
                 area = (Rect)Invoke(buddy, "AreaAtCurrentPosition");
                 floor = Math.Max(area.Top, area.Bottom - buddy.Height);
                 buddy.Left = area.Left + Math.Max(0, (area.Width - buddy.Width) / 2);
-                buddy.Top = scenario == 2 ? floor : (scenario == 0 ? Math.Max(area.Top, floor - 300) : area.Top);
+                buddy.Top = scenario >= 2 ? floor : (scenario == 0 ? Math.Max(area.Top, floor - 300) : area.Top);
                 previousTop = buddy.Top;
                 clock.Restart();
                 if (scenario == 2)
@@ -85,6 +87,28 @@ internal static class VisualRegression
                     Set(controller, "nextGameCheck", double.MaxValue);
                     simulatedGame = Create(assembly, "GameProcess", 12345, "VALORANT-Win64-Shipping", "");
                     Invoke(controller, "ApplyGamingObservation", (double)Property(controller, "Now"), simulatedGame, false);
+                    return;
+                }
+                if (scenario >= 3)
+                {
+                    // Real popup and art using preview mode; only idle time is
+                    // simulated so the runner's lack of input cannot hide it.
+                    Set(controller, "readSystemIdleSeconds", new Func<double>(delegate { return 0; }));
+                    Set(controller, "normalModeSince", (double)Property(controller, "Now"));
+                    if (scenario == 3)
+                    {
+                        // Instantiate the actual WinForms configuration dialog as
+                        // well, to catch constructor/layout errors on Windows.
+                        using (var dialog = (IDisposable)Create(assembly, "ReminderSettingsDialog", Field(settings, "Reminders"))) { }
+                    }
+                    object kind = Enum.Parse(assembly.GetType("Sob7iBuddy.ReminderKind"), scenario == 3 ? "Water" : scenario == 4 ? "Stretch" : "Custom");
+                    if (scenario < 5) Invoke(controller, "PreviewReminder", kind);
+                    else
+                    {
+                        Set(controller, "reaction", null);
+                        object definition = Create(assembly, "ReminderDefinition", "visual-custom", kind, "Time for my custom break!", 15, true);
+                        Invoke(Field(controller, "reminders"), "Preview", definition);
+                    }
                     return;
                 }
                 Assert(floor - buddy.Top >= 100, "Runner display too short for this visual case.");
@@ -140,6 +164,7 @@ internal static class VisualRegression
                     poses.Add(pose);
                     if (pose == "Fall") airFrames.Add(Field(buddy, "displayedFrame"));
                     if (pose == "Snack") snackFrames.Add(Field(buddy, "displayedFrame"));
+                    if (pose == "Water" || pose == "Stretch") reminderFrames.Add(Field(buddy, "displayedFrame"));
                     Assert(buddy.Top >= previousTop - 0.8, "Plain fall moved upward.");
                     Assert(buddy.Top <= floor + 0.8, "Window crossed the floor.");
                     previousTop = buddy.Top;
@@ -174,6 +199,21 @@ internal static class VisualRegression
                         dc.DrawRectangle(BrushOf(36,44,57), null, new Rect(0,area.Height,width,24));
                         dc.DrawLine(new Pen(BrushOf(92,115,140),1), new Point(0,area.Height), new Point(width,area.Height));
                         dc.DrawImage(source, new Rect((width-w)/2.0, buddy.Top-area.Top, w, h));
+                        if (scenario >= 3)
+                        {
+                            var popup = Field(controller, "reminderPopup") as Window;
+                            if (popup != null && popup.IsVisible)
+                            {
+                                var popupRoot = (FrameworkElement)popup.Content;
+                                popupRoot.UpdateLayout();
+                                int pw = (int)Math.Ceiling(popupRoot.ActualWidth), ph = (int)Math.Ceiling(popupRoot.ActualHeight);
+                                Assert(pw > 0 && ph > 0, "Reminder card not arranged.");
+                                var popupBitmap = new RenderTargetBitmap(pw,ph,96,96,PixelFormats.Pbgra32);
+                                popupBitmap.Render(popupRoot);
+                                dc.DrawImage(popupBitmap, new Rect((width-w)/2.0+popup.Left-buddy.Left,popup.Top-area.Top,pw,ph));
+                                popupSeen = true;
+                            }
+                        }
                     }
                     var bmp = new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);
                     bmp.Render(visual);
@@ -192,6 +232,20 @@ internal static class VisualRegression
                         Assert(Convert.ToString(Property(Field(controller, "gaming"), "State"), CultureInfo.InvariantCulture) == "Normal",
                             "Game session did not return to Normal.");
                         Console.WriteLine("Smart gaming: four snack frames, gaming, resumed gaming, normal idle, then sleep after simulated inactivity.");
+                        startCase();
+                        return;
+                    }
+                    if (scenario >= 3)
+                    {
+                        Assert(popupSeen, "Actual reminder card was not displayed.");
+                        if (scenario < 5)
+                            Assert(reminderFrames.Count == 2 && poses.Contains(scenario == 3 ? "Water" : "Stretch"),
+                                "Both reminder animation frames must appear.");
+                        else Assert(poses.Contains("Idle"), "Custom reminder should use normal character pose.");
+                        // Use the same callback the buttons invoke.
+                        Invoke(controller, "DismissReminder", scenario == 4);
+                        Assert(!((Window)Field(controller, "reminderPopup")).IsVisible, "Reminder button did not dismiss card.");
+                        Console.WriteLine(names[scenario] + ": actual popup and pose displayed; dismissal succeeded.");
                         startCase();
                         return;
                     }

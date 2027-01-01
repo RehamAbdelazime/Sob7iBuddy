@@ -120,6 +120,12 @@ namespace Sob7iBuddy
                 if (GamingSession.SnackFrame(phase) == 3)
                     sy = 1 + 0.012 * Math.Sin(phase * 19);
             }
+            if (pose == Pose.Water) sy = 1 + 0.012 * Math.Sin(phase * 3.0);
+            if (pose == Pose.Stretch)
+            {
+                sy = 1 + 0.025 * Math.Sin(phase * 1.7);
+                sx = ReminderAnimation.Frame(ReminderKind.Stretch, phase) == 1 && ((int)(phase / 3.6) % 2 == 1) ? -1 : 1;
+            }
             if (walking) offset = -3 * Math.Abs(Math.Sin(phase * 12));
             if (pose == Pose.Celebrate)
             {
@@ -157,7 +163,7 @@ namespace Sob7iBuddy
         // taskbar when a wide pose is selected.
         private void FitSprite(Pose pose, BitmapSource bitmap)
         {
-            double targetHeight = spriteHeight * ((pose == Pose.Sleep || pose == Pose.Gaming || pose == Pose.Snack) ? 0.72 : 1);
+            double targetHeight = spriteHeight * ((pose == Pose.Sleep || pose == Pose.Gaming || pose == Pose.Snack) ? 0.72 : pose == Pose.Stretch ? 1.07 : 1);
             double aspect = (double)bitmap.PixelWidth / bitmap.PixelHeight;
             double actualHeight = Math.Min(targetHeight, (Width - 12) / aspect);
             character.Width = actualHeight * aspect;

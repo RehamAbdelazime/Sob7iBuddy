@@ -16,6 +16,9 @@ jobs:
       - name: Test Smart Gaming recognition and state transitions
         shell: cmd
         run: Test-Gaming.cmd
+      - name: Test Smart Reminders scheduling and preferences
+        shell: cmd
+        run: Test-Reminders.cmd
       - name: Test update signature validation
         shell: cmd
         run: Test-Updates.cmd

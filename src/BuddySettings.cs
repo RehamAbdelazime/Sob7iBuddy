@@ -16,6 +16,7 @@ namespace Sob7iBuddy
         public bool AutoUpdate = true;
         public bool ThrowMomentum = true;
         public bool SmartGaming = true;
+        public List<ReminderDefinition> Reminders = ReminderDefinition.Presets();
         public readonly HashSet<string> CustomGames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         public static BuddySettings Load()
@@ -50,6 +51,7 @@ namespace Sob7iBuddy
                         case "AutoUpdate": if (bool.TryParse(values[1], out flag)) result.AutoUpdate = flag; break;
                         case "ThrowMomentum": if (bool.TryParse(values[1], out flag)) result.ThrowMomentum = flag; break;
                         case "SmartGaming": if (bool.TryParse(values[1], out flag)) result.SmartGaming = flag; break;
+                        case "RemindersV1": result.Reminders = ReminderDefinition.Deserialize(values[1]); break;
                         case "CustomGames":
                             foreach (string game in values[1].Split(';'))
                                 if (GameRecognition.ValidCustomName(game)) result.CustomGames.Add(GameRecognition.Normalize(game));
@@ -74,7 +76,8 @@ namespace Sob7iBuddy
                     "Height=" + Height.ToString(CultureInfo.InvariantCulture),
                     "AutoWalk=" + AutoWalk, "Topmost=" + Topmost, "HideInFullscreen=" + HideInFullscreen,
                     "AutoUpdate=" + AutoUpdate, "ThrowMomentum=" + ThrowMomentum,
-                    "SmartGaming=" + SmartGaming, "CustomGames=" + string.Join(";", CustomGames)
+                    "SmartGaming=" + SmartGaming, "CustomGames=" + string.Join(";", CustomGames),
+                    "RemindersV1=" + ReminderDefinition.Serialize(Reminders)
                 });
             }
             catch (IOException) { }
