@@ -13,9 +13,12 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="tests\**\*.cs" />
+    <Reference Include="System.Web.Extensions" />
+    <Reference Include="System.Security" />
     <EmbeddedResource Include="Assets\idle.png" LogicalName="Sob7iBuddy.Assets.idle.png" />
     <EmbeddedResource Include="Assets\poses.png" LogicalName="Sob7iBuddy.Assets.poses.png" />
     <EmbeddedResource Include="Assets\walk.png" LogicalName="Sob7iBuddy.Assets.walk.png" />
+    <EmbeddedResource Include="Assets\interactions.png" LogicalName="Sob7iBuddy.Assets.interactions.png" />
     <EmbeddedResource Include="Assets\physics.png" LogicalName="Sob7iBuddy.Assets.physics.png" />
     <EmbeddedResource Include="Assets\airborne.png" LogicalName="Sob7iBuddy.Assets.airborne.png" />
     <EmbeddedResource Include="Assets\snack.png" LogicalName="Sob7iBuddy.Assets.snack.png" />

@@ -7,7 +7,7 @@ using System.Windows.Media.Imaging;
 
 namespace Sob7iBuddy
 {
-    internal enum Pose { Idle, Walk, Sleep, Drag, Angry, Gaming, Celebrate, Fall, Land, Recover, Snack, Water, Stretch }
+    internal enum Pose { Idle, Walk, Sleep, Drag, Angry, Gaming, Celebrate, Fall, Land, Recover, Snack, Water, Stretch, LookLeft, LookRight, LookUp, Startled, Wave, Streaming, StreamGaming }
 
     internal sealed class SpriteLibrary
     {
@@ -15,7 +15,7 @@ namespace Sob7iBuddy
         private readonly BitmapSource celebrateHigh;
         private readonly BitmapSource[] airFrames, walkFrames;
         private readonly BitmapSource[] snackFrames;
-        private readonly BitmapSource[] waterFrames, stretchFrames;
+        private readonly BitmapSource[] waterFrames, stretchFrames, waveFrames;
 
         public SpriteLibrary()
         {
@@ -74,6 +74,11 @@ namespace Sob7iBuddy
             stretchFrames = LoadReminderPair(reminderSheet, true);
             sprites[Pose.Water] = waterFrames[0];
             sprites[Pose.Stretch] = stretchFrames[0];
+            var interactions = LoadInteractionFrames();
+            sprites[Pose.LookLeft] = interactions[0]; sprites[Pose.LookRight] = interactions[1];
+            sprites[Pose.LookUp] = interactions[2]; sprites[Pose.Startled] = interactions[3];
+            sprites[Pose.Wave] = interactions[4]; waveFrames = new[] { interactions[4], interactions[5] };
+            sprites[Pose.Streaming] = interactions[6]; sprites[Pose.StreamGaming] = interactions[7];
         }
 
         public BitmapSource this[Pose pose] { get { return sprites[pose]; } }
@@ -86,6 +91,7 @@ namespace Sob7iBuddy
 
         public BitmapSource Frame(Pose pose, double phase)
         {
+            if (pose == Pose.Wave) return waveFrames[(int)(Math.Max(0, phase) * 5) % 2];
             if (pose == Pose.Walk) return walkFrames[WalkAnimation.FrameIndex(phase)];
             if (pose == Pose.Celebrate && CheerLift(phase) >= 0.5) return celebrateHigh;
             if (pose == Pose.Fall) return airFrames[FallAnimation.FrameIndex(phase)];
@@ -93,6 +99,26 @@ namespace Sob7iBuddy
             if (pose == Pose.Water) return waterFrames[ReminderAnimation.Frame(ReminderKind.Water, phase)];
             if (pose == Pose.Stretch) return stretchFrames[ReminderAnimation.Frame(ReminderKind.Stretch, phase)];
             return sprites[pose];
+        }
+
+        private static BitmapSource[] LoadInteractionFrames()
+        {
+            BitmapSource sheet = Load("Sob7iBuddy.Assets.interactions.png");
+            int w = sheet.PixelWidth / 4, h = sheet.PixelHeight / 2;
+            var frames = new BitmapSource[8];
+            int left = w, top = h, right = 0, bottom = 0;
+            for (int i = 0; i < frames.Length; i++)
+            {
+                frames[i] = new CroppedBitmap(sheet, new Int32Rect((i % 4) * w, (i / 4) * h, w, h));
+                if (i == 7) continue;
+                Int32Rect b = OpaqueBounds(frames[i]);
+                left = Math.Min(left, b.X); top = Math.Min(top, b.Y);
+                right = Math.Max(right, b.X+b.Width); bottom = Math.Max(bottom, b.Y+b.Height);
+            }
+            var standingCrop = new Int32Rect(left, top, right-left, bottom-top);
+            for (int i = 0; i < 7; i++) frames[i] = Crop(frames[i], standingCrop);
+            frames[7] = Trim(frames[7]); // Seated streamer uses the gaming pose's size.
+            return frames;
         }
 
         private static BitmapSource[] LoadWalkFrames()

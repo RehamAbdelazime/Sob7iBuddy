@@ -14,6 +14,8 @@ namespace Sob7iBuddy
         public bool Topmost = true;
         public bool AutoUpdate = true;
         public bool SmartGaming = true;
+        public bool GamingClickThrough = true, MouseInteraction = true;
+        public ObsOptions Obs = ObsOptions.Default;
         public List<ReminderDefinition> Reminders = ReminderDefinition.Presets();
         public readonly HashSet<string> CustomGames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -47,6 +49,9 @@ namespace Sob7iBuddy
                         case "Topmost": if (bool.TryParse(values[1], out flag)) result.Topmost = flag; break;
                         case "AutoUpdate": if (bool.TryParse(values[1], out flag)) result.AutoUpdate = flag; break;
                         case "SmartGaming": if (bool.TryParse(values[1], out flag)) result.SmartGaming = flag; break;
+                        case "GamingClickThrough": if (bool.TryParse(values[1], out flag)) result.GamingClickThrough = flag; break;
+                        case "MouseInteraction": if (bool.TryParse(values[1], out flag)) result.MouseInteraction = flag; break;
+                        case "ObsV1": result.Obs = ObsOptions.Deserialize(values[1]); break;
                         case "RemindersV1": result.Reminders = ReminderDefinition.Deserialize(values[1]); break;
                         case "CustomGames":
                             foreach (string game in values[1].Split(';'))
@@ -73,6 +78,8 @@ namespace Sob7iBuddy
                     "AutoWalk=" + AutoWalk, "Topmost=" + Topmost,
                     "AutoUpdate=" + AutoUpdate,
                     "SmartGaming=" + SmartGaming, "CustomGames=" + string.Join(";", CustomGames),
+                    "GamingClickThrough=" + GamingClickThrough, "MouseInteraction=" + MouseInteraction,
+                    "ObsV1=" + Obs.Serialize(),
                     "RemindersV1=" + ReminderDefinition.Serialize(Reminders)
                 });
             }

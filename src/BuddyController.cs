@@ -28,6 +28,14 @@ namespace Sob7iBuddy
         private readonly DropPhysics drop = new DropPhysics();
         private readonly GamingSession gaming = new GamingSession();
         private readonly ReminderScheduler reminders = new ReminderScheduler();
+        private readonly PointerInteraction pointer = new PointerInteraction();
+        private readonly ObsMonitor obs = new ObsMonitor();
+        private Func<ObsState> readObsState;
+        private Func<Point> readPointer;
+        private ObsState obsState = ObsState.Disabled;
+        private bool obsDialogOpen;
+        private double obsAnimationStart;
+        private readonly Forms.ToolStripMenuItem clickThroughItem, mouseInteractionItem;
         private ReminderPopup reminderPopup;
         private ReminderDefinition visibleReminder;
         private bool reminderDialogOpen;
@@ -57,9 +65,13 @@ namespace Sob7iBuddy
             reminders.Configure(settings.Reminders);
             buddy = new BuddyWindow(new SpriteLibrary(), settings);
             app.MainWindow = buddy;
+            readObsState = delegate { return obs.State; };
+            readPointer = buddy.PointerPosition;
+            obs.Configure(settings.Obs);
             buddy.DragStarted += delegate
             {
                 drop.Cancel();
+                pointer.Reset();
                 walking = false;
                 reaction = null;
                 manualPose = null;
@@ -92,6 +104,9 @@ namespace Sob7iBuddy
                 ScheduleWalk();
                 Save();
             });
+            clickThroughItem = Item("Gaming click-through", delegate { settings.GamingClickThrough = !settings.GamingClickThrough; Save(); });
+            mouseInteractionItem = Item("Mouse interaction", delegate { settings.MouseInteraction = !settings.MouseInteraction; pointer.Reset(); Save(); });
+            Item("Streamer mode...", ConfigureObs);
             Item("Add game executable...", AddCustomGame);
             removeGamesMenu = new Forms.ToolStripMenuItem("Remove custom game");
             menu.Items.Add(removeGamesMenu);
@@ -267,6 +282,8 @@ namespace Sob7iBuddy
             pauseItem.Checked = paused;
             walkItem.Checked = settings.AutoWalk;
             smartGamingItem.Checked = settings.SmartGaming;
+            clickThroughItem.Checked = settings.GamingClickThrough;
+            mouseInteractionItem.Checked = settings.MouseInteraction;
             RefreshCustomGames();
             topItem.Checked = settings.Topmost;
             RefreshStartupItem();
@@ -375,6 +392,49 @@ namespace Sob7iBuddy
             RefreshMenu();
         }
 
+        private void ConfigureObs()
+        {
+            obsDialogOpen = true;
+            HideReminder();
+            try
+            {
+                using (var dialog = new ObsSettingsDialog(settings.Obs, readObsState()))
+                    if (dialog.ShowDialog() == Forms.DialogResult.OK)
+                    {
+                        settings.Obs = dialog.Result;
+                        obs.Configure(settings.Obs);
+                        Save();
+                    }
+            }
+            finally { obsDialogOpen = false; }
+        }
+
+        private void PollObs(double now)
+        {
+            ObsState next = readObsState();
+            if (next == obsState) return;
+            ObsState previous = obsState;
+            obsState = next;
+            if (!ObsOptions.IsLive(previous) && !ObsOptions.IsLive(next)) return;
+            obsAnimationStart = now;
+            walking = false; pointer.Reset();
+            if (ObsOptions.IsLive(previous) && next == ObsState.Idle && buddy.IsVisible &&
+                !paused && !manualPose.HasValue && !buddy.IsPressed && !drop.Active &&
+                visibleReminder == null && gaming.State == GamingState.Normal)
+                SetReaction(Pose.Wave, 1.6);
+            if (!ObsOptions.IsLive(next)) ScheduleWalk();
+        }
+
+        private static Pose PointerPose(PointerMood mood)
+        {
+            if (mood == PointerMood.LookLeft) return Pose.LookLeft;
+            if (mood == PointerMood.LookRight) return Pose.LookRight;
+            if (mood == PointerMood.LookUp) return Pose.LookUp;
+            if (mood == PointerMood.Startled) return Pose.Startled;
+            if (mood == PointerMood.Wave) return Pose.Wave;
+            return Pose.Idle;
+        }
+
         private void ConfigureReminders()
         {
             reminderDialogOpen = true;
@@ -402,7 +462,7 @@ namespace Sob7iBuddy
         {
             return idleSeconds < SleepPolicy.IdleSeconds &&
                 !(settings.SmartGaming && gaming.State == GamingState.Playing) &&
-                buddy.IsVisible && !reminderDialogOpen && !buddy.IsPressed && !drop.Active;
+                obsState != ObsState.Live && buddy.IsVisible && !reminderDialogOpen && !obsDialogOpen && !buddy.IsPressed && !drop.Active;
         }
 
         private void HideReminder()
@@ -426,7 +486,7 @@ namespace Sob7iBuddy
             lastReminderTick = now;
             bool playing = settings.SmartGaming && gaming.State == GamingState.Playing;
             bool userHere = idleSeconds < SleepPolicy.IdleSeconds;
-            bool count = userHere || playing;
+            bool count = userHere || playing || obsState == ObsState.Live;
             // Moods and animation pause are visual options, not a reminder mute.
             bool present = CanPresentReminder(idleSeconds);
             ReminderDefinition next = reminders.Advance(elapsed, count, present);
@@ -471,6 +531,8 @@ namespace Sob7iBuddy
             if (before != after)
             {
                 gameAnimationStart = now;
+                pointer.Reset();
+                if (after == GamingState.Playing) reaction = null;
                 walking = false;
                 if (after == GamingState.Normal)
                 {
@@ -507,16 +569,26 @@ namespace Sob7iBuddy
             // Track games even if the user manually hid the buddy. A screen-
             // filling game is not a reason to hide the mascot automatically.
             PollGaming(now);
+            PollObs(now);
+            IntPtr focusedGame = settings.SmartGaming && gaming.State == GamingState.Playing && gaming.CurrentGame != null
+                ? findGameForeground(gaming.CurrentGame.Id) : IntPtr.Zero;
+            buddy.SetClickThrough(settings.GamingClickThrough && buddy.IsVisible && focusedGame != IntPtr.Zero);
             if (now >= nextGameLayerCheck)
             {
                 nextGameLayerCheck = now + 0.75;
-                if (settings.Topmost && buddy.IsVisible && !menu.Visible && !reminderDialogOpen &&
-                    settings.SmartGaming && gaming.State == GamingState.Playing && gaming.CurrentGame != null)
-                    Native.KeepAboveWindow(buddy.Handle, findGameForeground(gaming.CurrentGame.Id));
+                if (settings.Topmost && buddy.IsVisible && !menu.Visible && !reminderDialogOpen && !obsDialogOpen)
+                    Native.KeepAboveWindow(buddy.Handle, focusedGame);
             }
             double idleSeconds = readSystemIdleSeconds();
             PollReminders(now, idleSeconds);
-            if (!buddy.IsVisible) return;
+            if (!buddy.IsVisible) { pointer.Reset(); return; }
+            bool canInteract = settings.MouseInteraction && !paused && !manualPose.HasValue && !walking &&
+                (!reaction.HasValue || now >= reactionEnd) && visibleReminder == null &&
+                gaming.State == GamingState.Normal && !ObsOptions.IsLive(obsState) && !buddy.IsPressed && !drop.Active &&
+                !menu.Visible && !reminderDialogOpen && !obsDialogOpen && idleSeconds < SleepPolicy.IdleSeconds;
+            Point cursor = canInteract ? readPointer() : new Point();
+            var pointerMood = pointer.Observe(now, cursor.X - (buddy.Left + buddy.Width / 2),
+                cursor.Y - (buddy.Top + buddy.Height - settings.Height * 0.72), settings.Height, canInteract);
             TimeSpan interval = drop.Active || buddy.IsDragging ? FallingTick : walking ? WalkingTick : NormalTick;
             if (timer.Interval != interval) timer.Interval = interval;
             Pose pose = Pose.Idle;
@@ -549,13 +621,26 @@ namespace Sob7iBuddy
             {
                 walking = false;
                 reaction = null;
-                pose = gaming.State == GamingState.Break ? Pose.Snack : Pose.Gaming;
+                pose = gaming.State == GamingState.Break ? Pose.Snack :
+                    ObsOptions.IsLive(obsState) ? Pose.StreamGaming : Pose.Gaming;
+            }
+            else if (ObsOptions.IsLive(obsState))
+            {
+                walking = false;
+                reaction = null;
+                pose = obsState == ObsState.Break ? Pose.Snack : Pose.Streaming;
             }
             else if (SleepPolicy.ShouldSleep(now, idleSeconds, normalModeSince))
             {
                 walking = false;
                 nextWalk = Math.Max(nextWalk, now + 2.0);
                 pose = Pose.Sleep;
+            }
+            else if (pointerMood != PointerMood.None)
+            {
+                walking = false;
+                nextWalk = Math.Max(nextWalk, now + 1.0);
+                pose = PointerPose(pointerMood);
             }
             else
             {
@@ -594,8 +679,11 @@ namespace Sob7iBuddy
             }
             double phase = paused && !buddy.IsDragging && !drop.Active
                 ? 0 : (pose == Pose.Celebrate ? Math.Max(0, now - reactionStart) : now);
-            if ((pose == Pose.Gaming || pose == Pose.Snack) && !paused)
-                phase = Math.Max(0, now - gameAnimationStart);
+            if ((pose == Pose.Gaming || pose == Pose.Snack || pose == Pose.StreamGaming) && !paused)
+                phase = Math.Max(0, now - (gaming.State == GamingState.Normal ? obsAnimationStart : gameAnimationStart));
+            if (pose == Pose.Streaming) phase = Math.Max(0, now - obsAnimationStart);
+            if (pose == Pose.Startled || pose == Pose.Wave)
+                phase = Math.Max(0, now - (reaction.HasValue && now < reactionEnd ? reactionStart : pointer.ReactionStart));
             if ((pose == Pose.Water || pose == Pose.Stretch) && !paused)
                 phase = Math.Max(0, now - (visibleReminder != null ? reminderAnimationStart : gameAnimationStart));
             if (pose == Pose.Walk) phase = WalkAnimation.Phase(walkDistance, settings.Height);
@@ -615,6 +703,7 @@ namespace Sob7iBuddy
         private void Shutdown()
         {
             timer.Stop();
+            obs.Dispose();
             tray.Visible = false;
             if (reminderPopup != null) { reminderPopup.Close(); reminderPopup = null; }
             buddy.Close();
@@ -625,6 +714,7 @@ namespace Sob7iBuddy
         {
             if (disposed) return;
             disposed = true;
+            obs.Dispose();
             timer.Stop();
             if (reminderPopup != null && !app.Dispatcher.HasShutdownStarted)
                 reminderPopup.Close();
