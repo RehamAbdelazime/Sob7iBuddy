@@ -19,9 +19,6 @@ jobs:
       - name: Test Smart Reminders scheduling and preferences
         shell: cmd
         run: Test-Reminders.cmd
-      - name: Test mouse interactions
-        shell: cmd
-        run: Test-Interactions.cmd
       - name: Test opt-in Windows startup registration
         shell: cmd
         run: Test-Startup.cmd

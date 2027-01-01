@@ -28,9 +28,6 @@ namespace Sob7iBuddy
         private readonly DropPhysics drop = new DropPhysics();
         private readonly GamingSession gaming = new GamingSession();
         private readonly ReminderScheduler reminders = new ReminderScheduler();
-        private readonly PointerInteraction pointer = new PointerInteraction();
-        private Func<Point> readPointer;
-        private readonly Forms.ToolStripMenuItem mouseInteractionItem;
         private ReminderPopup reminderPopup;
         private ReminderDefinition visibleReminder;
         private bool reminderDialogOpen;
@@ -60,11 +57,9 @@ namespace Sob7iBuddy
             reminders.Configure(settings.Reminders);
             buddy = new BuddyWindow(new SpriteLibrary(), settings);
             app.MainWindow = buddy;
-            readPointer = buddy.PointerPosition;
             buddy.DragStarted += delegate
             {
                 drop.Cancel();
-                pointer.Reset();
                 walking = false;
                 reaction = null;
                 manualPose = null;
@@ -97,7 +92,6 @@ namespace Sob7iBuddy
                 ScheduleWalk();
                 Save();
             });
-            mouseInteractionItem = Item("Mouse interaction", delegate { settings.MouseInteraction = !settings.MouseInteraction; pointer.Reset(); Save(); });
             Item("Add game executable...", AddCustomGame);
             removeGamesMenu = new Forms.ToolStripMenuItem("Remove custom game");
             menu.Items.Add(removeGamesMenu);
@@ -273,7 +267,6 @@ namespace Sob7iBuddy
             pauseItem.Checked = paused;
             walkItem.Checked = settings.AutoWalk;
             smartGamingItem.Checked = settings.SmartGaming;
-            mouseInteractionItem.Checked = settings.MouseInteraction;
             RefreshCustomGames();
             topItem.Checked = settings.Topmost;
             RefreshStartupItem();
@@ -382,16 +375,6 @@ namespace Sob7iBuddy
             RefreshMenu();
         }
 
-        private static Pose PointerPose(PointerMood mood)
-        {
-            if (mood == PointerMood.LookLeft) return Pose.LookLeft;
-            if (mood == PointerMood.LookRight) return Pose.LookRight;
-            if (mood == PointerMood.LookUp) return Pose.LookUp;
-            if (mood == PointerMood.Startled) return Pose.Startled;
-            if (mood == PointerMood.Wave) return Pose.Wave;
-            return Pose.Idle;
-        }
-
         private void ConfigureReminders()
         {
             reminderDialogOpen = true;
@@ -488,7 +471,6 @@ namespace Sob7iBuddy
             if (before != after)
             {
                 gameAnimationStart = now;
-                pointer.Reset();
                 walking = false;
                 if (after == GamingState.Normal)
                 {
@@ -534,14 +516,7 @@ namespace Sob7iBuddy
             }
             double idleSeconds = readSystemIdleSeconds();
             PollReminders(now, idleSeconds);
-            if (!buddy.IsVisible) { pointer.Reset(); return; }
-            bool canInteract = settings.MouseInteraction && !paused && !manualPose.HasValue && !walking &&
-                (!reaction.HasValue || now >= reactionEnd) && visibleReminder == null &&
-                gaming.State == GamingState.Normal && !buddy.IsPressed && !drop.Active &&
-                !menu.Visible && !reminderDialogOpen && idleSeconds < SleepPolicy.IdleSeconds;
-            Point cursor = canInteract ? readPointer() : new Point();
-            var pointerMood = pointer.Observe(now, cursor.X - (buddy.Left + buddy.Width / 2),
-                cursor.Y - (buddy.Top + buddy.Height - settings.Height * 0.72), settings.Height, canInteract);
+            if (!buddy.IsVisible) return;
             TimeSpan interval = drop.Active || buddy.IsDragging ? FallingTick : walking ? WalkingTick : NormalTick;
             if (timer.Interval != interval) timer.Interval = interval;
             Pose pose = Pose.Idle;
@@ -582,12 +557,6 @@ namespace Sob7iBuddy
                 nextWalk = Math.Max(nextWalk, now + 2.0);
                 pose = Pose.Sleep;
             }
-            else if (pointerMood != PointerMood.None)
-            {
-                walking = false;
-                nextWalk = Math.Max(nextWalk, now + 1.0);
-                pose = PointerPose(pointerMood);
-            }
             else
             {
                 reaction = null;
@@ -627,8 +596,6 @@ namespace Sob7iBuddy
                 ? 0 : (pose == Pose.Celebrate ? Math.Max(0, now - reactionStart) : now);
             if ((pose == Pose.Gaming || pose == Pose.Snack) && !paused)
                 phase = Math.Max(0, now - gameAnimationStart);
-            if (pose == Pose.Startled || pose == Pose.Wave)
-                phase = Math.Max(0, now - (reaction.HasValue && now < reactionEnd ? reactionStart : pointer.ReactionStart));
             if ((pose == Pose.Water || pose == Pose.Stretch) && !paused)
                 phase = Math.Max(0, now - (visibleReminder != null ? reminderAnimationStart : gameAnimationStart));
             if (pose == Pose.Walk) phase = WalkAnimation.Phase(walkDistance, settings.Height);

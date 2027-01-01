@@ -1,4 +1,4 @@
-# Sob7i Buddy — v0.7.0
+# Sob7i Buddy — v0.6.0
 
 A little animated Windows desktop companion for Sob7i El Geel. It stands on the taskbar, walks, sleeps, plays, cheers, reacts, and can be picked up and dropped. It lives in the system tray, not the taskbar or Alt+Tab.
 
@@ -29,10 +29,6 @@ Enabled by default. The buddy recognizes known game executables and common game-
 - Sob7i stays visible in windowed and compatible borderless games with **Always on top** enabled. It no longer auto-hides in fullscreen; **Hide Sob7i** remains available. The app only adjusts its own window order without taking keyboard focus. If exclusive fullscreen covers it, switch the game to Borderless Windowed.
 - Game recognition is heuristic and starts when a recognized game gets foreground focus; it does not claim to identify every game or to overlay exclusive fullscreen applications.
 
-## Mouse interaction
-
-- **Mouse interaction** is on by default when idle on the desktop. Nearby movement changes the eyes, a quick approach startles Sob7i, and lingering nearby triggers a wave. Click to high-five/cheer. It is suspended during gameplay, reminders, dragging and animation pause. Toggle it in the system tray.
-
 ## Smart reminders
 
 Open **Smart reminders...** in the tray. Enable the water or stretch presets, or add up to 12 custom reminders (message and interval in minutes). Presets start disabled; editing a valid interval automatically turns that reminder on. Uncheck **On** to disable it. Manual moods and paused animation do not suppress reminder cards. The app counts active PC time, queues due reminders during games until a break, and hides reminders while you are away or the buddy is hidden. The water and stretch reminders have unique animated poses. Click **Done** to start the next interval or **Snooze 5 min** to postpone by five minutes of active use. Only one reminder appears at a time.
@@ -42,14 +38,14 @@ Reminder preferences are stored locally beside the EXE. Countdown progress start
 ## Local development
 Run **Build-and-Run.cmd** on Windows, or **Build-Portable.cmd** to produce the single EXE under `dist\Portable`. This uses Windows' .NET Framework C# compiler and WPF. The ordinary local development build has no trusted release signing key, so automatic downloads are intentionally unavailable until a signed build is created.
 
-Run `Test-Physics.cmd`, `Test-Startup.cmd`, `Test-Interactions.cmd` and `Test-Updates.cmd` from Command Prompt. Startup tests exercise a separate test registry key, not the real Windows autostart list. Physics tests cover gravity, throw velocity, side/ceiling collisions, taskbar contact, grounded settling, and stale pointer samples; the second checks signed manifest authentication, modification rejection, wrong signer and payload hash rejection.
+Run `Test-Physics.cmd`, `Test-Startup.cmd` and `Test-Updates.cmd` from Command Prompt. Startup tests exercise a separate test registry key, not the real Windows autostart list. Physics tests cover gravity, throw velocity, side/ceiling collisions, taskbar contact, grounded settling, and stale pointer samples; the second checks signed manifest authentication, modification rejection, wrong signer and payload hash rejection.
 
 ## Maintainer: enable signed releases (once)
 
 1. Make this repository Public so end users can download without credentials.
 2. On your own Windows PC, run **Create-Signing-Key.cmd** once. It generates an RSA private key outside the repo at `%USERPROFILE%\.sob7i-buddy-signing\private-key.xml`. Back this up securely. Do not commit it, send it in chat, or regenerate it for an established channel.
 3. In the repository's **Settings > Secrets and variables > Actions**, create the secret **SOB7I_SIGNING_KEY_XML** or edit the existing secret. Run **Copy-Signing-Key.cmd** to copy a validated single-line Base64 representation of the original key to the clipboard, then paste it into the secret. Raw XML is also accepted, but Base64 is recommended to avoid copy/paste damage. Clear the clipboard afterwards. Never put it in a source file. Enable GitHub Actions if required.
-4. Open **Actions > Signed Windows release > Run workflow**, select main, and run it. Alternatively push a new tag matching `src/AssemblyInfo.cs` (currently `v0.7.0`), or deliberately publish a new version by adding `Release-Notes/v<version>.md` on main after bumping the assembly version. Ordinary main commits do not publish releases. The release notes file is used as the GitHub release description. The workflow builds on Windows, runs tests, embeds the public key and signs a version/hash/size manifest, then publishes only the EXE in Releases and separately publishes an atomic signed manifest to the update-feed branch. GitHub automatically adds its own source-code archive links; users ignore those. Subsequent runs with a new assembly version publish updates in the same way. Bump the AssemblyInfo and app manifest versions before each tag, with a zero fourth segment.
+4. Open **Actions > Signed Windows release > Run workflow**, select main, and run it. Alternatively push a new tag matching `src/AssemblyInfo.cs` (currently `v0.6.0`), or deliberately publish a new version by adding `Release-Notes/v<version>.md` on main after bumping the assembly version. Ordinary main commits do not publish releases. The release notes file is used as the GitHub release description. The workflow builds on Windows, runs tests, embeds the public key and signs a version/hash/size manifest, then publishes only the EXE in Releases and separately publishes an atomic signed manifest to the update-feed branch. GitHub automatically adds its own source-code archive links; users ignore those. Subsequent runs with a new assembly version publish updates in the same way. Bump the AssemblyInfo and app manifest versions before each tag, with a zero fourth segment.
 
 For an offline maintainer build, run `Release-Tools/Build-SignedRelease.ps1` on Windows with the same private key. It creates the EXE and an updater metadata envelope in `dist\v<version>`. Publish the EXE to a matching release and update the feed with latest.txt; use the workflow to do both automatically.
 

@@ -32,7 +32,6 @@ namespace Sob7iBuddy
         public event Action MenuRequested;
         public bool IsDragging { get { return dragging; } }
         public bool IsPressed { get { return pressed; } }
-        public Point PointerPosition() { return CursorDip(); }
         public IntPtr Handle { get { return new WindowInteropHelper(this).Handle; } }
 
         public BuddyWindow(SpriteLibrary library, BuddySettings options)
@@ -120,14 +119,6 @@ namespace Sob7iBuddy
                 // squash gives the chewing frame some continuous movement.
                 if (GamingSession.SnackFrame(phase) == 3)
                     sy = 1 + 0.012 * Math.Sin(phase * 19);
-            }
-            if (pose == Pose.LookLeft || pose == Pose.LookRight || pose == Pose.LookUp || pose == Pose.Wave)
-                sy = 1 + 0.012 * Math.Sin(phase * 3.0);
-            if (pose == Pose.Startled)
-            {
-                double surprise = Math.Exp(-4.0 * Math.Max(0, phase)) * Math.Cos(phase * 16.0);
-                sx = 1 + 0.05 * surprise;
-                sy = 1 - 0.04 * surprise;
             }
             if (pose == Pose.Water) sy = 1 + 0.012 * Math.Sin(phase * 3.0);
             if (pose == Pose.Stretch)

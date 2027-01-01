@@ -44,8 +44,6 @@ internal static class VisualRegression
     private static extern IntPtr GetWindow(IntPtr hwnd, uint command);
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
-    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
-    private static extern int GetWindowLong(IntPtr hwnd, int index);
     [DllImport("user32.dll")]
     private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
 
@@ -118,8 +116,6 @@ internal static class VisualRegression
             Assert(Convert.ToString(Field(buddy, "displayed"), CultureInfo.InvariantCulture) == "Gaming",
                 "League was not recognized as gaming mode.");
             Assert(GetForegroundWindow() == beforeFocus, "Reordering the mascot changed foreground focus.");
-            Assert((GetWindowLong(buddyHwnd, -20) & 0x20) == 0,
-                "Game mascot must remain clickable.");
 
             // Respect the user's explicit topmost and visibility preferences.
             Set(settings, "Topmost", false); buddy.Topmost = false;
@@ -162,7 +158,6 @@ internal static class VisualRegression
             object settings = Create(assembly, "BuddySettings");
             Set(settings, "Height", 250);
             Set(settings, "AutoWalk", false);
-            Set(settings, "MouseInteraction", false);
             Set(settings, "AutoUpdate", false);
             object updater = Create(assembly, "UpdateService", Path.GetDirectoryName(exe));
             controller = (IDisposable)Create(assembly, "BuddyController", app, settings, updater);
@@ -174,7 +169,6 @@ internal static class VisualRegression
                     label != "Hide in fullscreen on this monitor" && label != "Reminder status",
                     "Obsolete tray option still exposed: " + label);
             Assert(labels.Contains("Smart reminders..."), "Reminder settings missing from tray.");
-            Assert(labels.Contains("Mouse interaction") && !labels.Contains("Gaming click-through") && !labels.Contains("Streamer mode..."), "Rollback tray options incorrect.");
             Window buddy = (Window)Field(controller, "buddy");
             object physics = Field(controller, "drop");
             var root = (FrameworkElement)buddy.Content;
@@ -188,8 +182,6 @@ internal static class VisualRegression
             double walkAnchor = 0, previousLeft = 0, walkMax = 0;
             int previousDirection = 0, footMin = int.MaxValue, footMax = -1;
             bool popupSeen = false, scheduledShown = false;
-            var waveFrames = new HashSet<object>();
-            Point pointerTarget = new Point();
             var poses = new HashSet<string>();
             int scenario = -1, frame = 0, result = 0, gamePhase = 0;
             object simulatedGame = null;
@@ -198,8 +190,8 @@ internal static class VisualRegression
             double floor = 0, landedAt = -1, idleAt = -1, previousTop = 0;
             StreamWriter csv = null;
             string folder = null;
-            string[] names = { "standard-drop", "instant-top-release", "smart-gaming", "water-reminder", "stretch-reminder", "custom-reminder", "walk-cycle", "mouse-interaction" };
-            double[] times = { 2.5, 3.6, 6.8, 3.3, 3.5, 1.7, 4.4, 6.1 };
+            string[] names = { "standard-drop", "instant-top-release", "smart-gaming", "water-reminder", "stretch-reminder", "custom-reminder", "walk-cycle" };
+            double[] times = { 2.5, 3.6, 6.8, 3.3, 3.5, 1.7, 4.4 };
 
             Action startCase = delegate
             {
@@ -224,20 +216,6 @@ internal static class VisualRegression
                     Set(controller, "nextGameCheck", double.MaxValue);
                     simulatedGame = Create(assembly, "GameProcess", 12345, "VALORANT-Win64-Shipping", "");
                     Invoke(controller, "ApplyGamingObservation", (double)Property(controller, "Now"), simulatedGame, false);
-                    return;
-                }
-                if (scenario == 7)
-                {
-                    Set(settings, "AutoWalk", false);
-                    Set(controller, "walking", false);
-                    Set(controller, "reaction", null);
-                    Set(controller, "manualPose", null);
-                    Set(controller, "readSystemIdleSeconds", new Func<double>(delegate { return 0; }));
-                    Set(settings, "MouseInteraction", true);
-                    pointerTarget = new Point(buddy.Left+buddy.Width/2-180, buddy.Top+buddy.Height-108);
-                    Set(controller, "readPointer", new Func<Point>(delegate { return pointerTarget; }));
-                    waveFrames.Clear();
-                    clock.Restart();
                     return;
                 }
                 if (scenario == 6)
@@ -361,14 +339,6 @@ internal static class VisualRegression
                         clock.Restart();
                         return;
                     }
-                    if (scenario == 7)
-                    {
-                        double cx = buddy.Left + buddy.Width / 2, cy = buddy.Top + buddy.Height - 108;
-                        if (seconds < .6) pointerTarget = new Point(cx-180, cy);
-                        else if (seconds < 1.2) pointerTarget = new Point(cx+180, cy);
-                        else if (seconds < 1.8) pointerTarget = new Point(cx, cy-180);
-                        else pointerTarget = new Point(cx+30, cy-40);
-                    }
                     if (scenario == 2)
                     {
                         double now = (double)Property(controller, "Now");
@@ -407,7 +377,6 @@ internal static class VisualRegression
                     string pose = Convert.ToString(Field(buddy, "displayed"), CultureInfo.InvariantCulture);
                     poses.Add(pose);
                     if (pose == "Fall") airFrames.Add(Field(buddy, "displayedFrame"));
-                    if (pose == "Wave") waveFrames.Add(Field(buddy, "displayedFrame"));
                     if (pose == "Snack") snackFrames.Add(Field(buddy, "displayedFrame"));
                     if (pose == "Water" || pose == "Stretch") reminderFrames.Add(Field(buddy, "displayedFrame"));
                     Assert(buddy.Top >= previousTop - 0.8, "Plain fall moved upward.");
@@ -493,15 +462,6 @@ internal static class VisualRegression
                         Assert(Convert.ToString(Property(Field(controller, "gaming"), "State"), CultureInfo.InvariantCulture) == "Normal",
                             "Game session did not return to Normal.");
                         Console.WriteLine("Smart gaming: four snack frames, gaming, resumed gaming, normal idle, then sleep after simulated inactivity.");
-                        startCase();
-                        return;
-                    }
-                    if (scenario == 7)
-                    {
-                        Assert(poses.Contains("LookLeft") && poses.Contains("LookRight") && poses.Contains("LookUp") &&
-                            poses.Contains("Startled") && waveFrames.Count == 2,
-                            "Mouse interaction artwork or two-frame wave missing: " + string.Join(", ", poses));
-                        Console.WriteLine("Mouse interaction: three gaze directions, fast approach surprise, and two wave frames in actual WPF.");
                         startCase();
                         return;
                     }
