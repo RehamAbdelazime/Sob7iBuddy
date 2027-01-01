@@ -35,6 +35,9 @@ jobs:
       - name: Test gravity
         shell: cmd
         run: Test-Physics.cmd
+      - name: Test Smart Gaming recognition and idle transitions
+        shell: cmd
+        run: Test-Gaming.cmd
       - name: Test update manifest authentication
         shell: cmd
         run: Test-Updates.cmd
