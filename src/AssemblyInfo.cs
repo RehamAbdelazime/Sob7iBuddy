@@ -3,5 +3,5 @@ using System.Reflection;
 [assembly: AssemblyDescription("A tiny Sob7i El Geel desktop companion")]
 [assembly: AssemblyCompany("Sob7i El Geel")]
 [assembly: AssemblyProduct("Sob7i Buddy")]
-[assembly: AssemblyVersion("0.5.1.0")]
-[assembly: AssemblyFileVersion("0.5.1.0")]
+[assembly: AssemblyVersion("0.5.2.0")]
+[assembly: AssemblyFileVersion("0.5.2.0")]

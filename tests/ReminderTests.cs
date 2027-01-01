@@ -42,10 +42,6 @@ namespace Sob7iBuddy
                 scheduler.Configure(presets);
                 A(scheduler.RemainingSeconds("water") == null, "Disabled status has no countdown");
                 A(scheduler.Advance(10000, true, true) == null, "Disabled reminders never trigger");
-                scheduler.Preview(presets[0]);
-                A(scheduler.Advance(0, false, true) == presets[0], "Manual preview works even when disabled");
-                scheduler.Dismiss(false);
-                A(scheduler.Advance(10000, true, true) == null, "Preview does not enable recurring schedule");
                 var decoded = ReminderDefinition.Deserialize(ReminderDefinition.Serialize(new[] {water, stretch, custom}));
                 A(decoded.Count == 3 && decoded[2].Message == custom.Message && decoded[2].Enabled && decoded[2].Minutes == 3,
                     "Custom Unicode and delimiters survive portable preferences");

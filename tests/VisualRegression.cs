@@ -27,6 +27,16 @@ internal static class VisualRegression
     private static string N(double x) { return x.ToString("F3", CultureInfo.InvariantCulture); }
     private static Brush BrushOf(byte r, byte g, byte b) { return new SolidColorBrush(Color.FromRgb(r, g, b)); }
 
+    private static void CollectLabels(Forms.ToolStripItemCollection items, List<string> labels)
+    {
+        foreach (Forms.ToolStripItem item in items)
+        {
+            labels.Add(item.Text ?? "");
+            var parent = item as Forms.ToolStripDropDownItem;
+            if (parent != null) CollectLabels(parent.DropDownItems, labels);
+        }
+    }
+
     [STAThread]
     private static int Main(string[] args)
     {
@@ -42,9 +52,17 @@ internal static class VisualRegression
             Set(settings, "Height", 250);
             Set(settings, "AutoWalk", false);
             Set(settings, "AutoUpdate", false);
-            Set(settings, "HideInFullscreen", false);
             object updater = Create(assembly, "UpdateService", Path.GetDirectoryName(exe));
             controller = (IDisposable)Create(assembly, "BuddyController", app, settings, updater);
+            Set(controller, "readForegroundFullscreen", new Func<bool>(delegate { return false; }));
+            // Test the real tray menu, including nested entries.
+            var labels = new List<string>();
+            CollectLabels(((Forms.ContextMenuStrip)Field(controller, "menu")).Items, labels);
+            foreach (var label in labels)
+                Assert(!label.Contains("Preview") && label != "Throw momentum" &&
+                    label != "Hide in fullscreen on this monitor" && label != "Reminder status",
+                    "Obsolete tray option still exposed: " + label);
+            Assert(labels.Contains("Smart reminders..."), "Reminder settings missing from tray.");
             Window buddy = (Window)Field(controller, "buddy");
             object physics = Field(controller, "drop");
             var root = (FrameworkElement)buddy.Content;
@@ -53,6 +71,10 @@ internal static class VisualRegression
             var airFrames = new HashSet<object>();
             var snackFrames = new HashSet<object>();
             var reminderFrames = new HashSet<object>();
+            var rightWalkFrames = new HashSet<object>();
+            var leftWalkFrames = new HashSet<object>();
+            double walkAnchor = 0, previousLeft = 0, walkMax = 0;
+            int previousDirection = 0, footMin = int.MaxValue, footMax = -1;
             bool popupSeen = false, scheduledShown = false;
             var poses = new HashSet<string>();
             int scenario = -1, frame = 0, result = 0, gamePhase = 0;
@@ -62,8 +84,8 @@ internal static class VisualRegression
             double floor = 0, landedAt = -1, idleAt = -1, previousTop = 0;
             StreamWriter csv = null;
             string folder = null;
-            string[] names = { "standard-drop", "instant-top-release", "smart-gaming", "water-reminder", "stretch-reminder", "custom-reminder" };
-            double[] times = { 2.5, 3.6, 6.8, 3.3, 3.5, 1.7 };
+            string[] names = { "standard-drop", "instant-top-release", "smart-gaming", "water-reminder", "stretch-reminder", "custom-reminder", "walk-cycle" };
+            double[] times = { 2.5, 3.6, 6.8, 3.3, 3.5, 1.7, 4.4 };
 
             Action startCase = delegate
             {
@@ -88,6 +110,45 @@ internal static class VisualRegression
                     Set(controller, "nextGameCheck", double.MaxValue);
                     simulatedGame = Create(assembly, "GameProcess", 12345, "VALORANT-Win64-Shipping", "");
                     Invoke(controller, "ApplyGamingObservation", (double)Property(controller, "Now"), simulatedGame, false);
+                    return;
+                }
+                if (scenario == 6)
+                {
+                    var scheduler = Field(controller, "reminders");
+                    var list = Activator.CreateInstance(typeof(List<>).MakeGenericType(assembly.GetType("Sob7iBuddy.ReminderDefinition")));
+                    Invoke(scheduler, "Configure", list);
+                    Set(controller, "reaction", null);
+                    Set(controller, "manualPose", null);
+                    Set(controller, "paused", false);
+                    Set(settings, "Height", 150);
+                    Invoke(buddy, "SetSize", 150);
+                    area = (Rect)Invoke(buddy, "AreaAtCurrentPosition");
+                    floor = Math.Max(area.Top, area.Bottom - buddy.Height);
+                    // Test automatic fullscreen suppression now that the tray
+                    // option is gone, using the real controller with a fake signal.
+                    Set(controller, "readForegroundFullscreen", new Func<bool>(delegate { return true; }));
+                    Set(controller, "nextFullscreenCheck", 0.0);
+                    Invoke(controller, "Tick", null, EventArgs.Empty);
+                    Assert(!buddy.IsVisible, "Fullscreen did not hide buddy.");
+                    Set(controller, "readForegroundFullscreen", new Func<bool>(delegate { return false; }));
+                    Set(controller, "nextFullscreenCheck", 0.0);
+                    Invoke(controller, "Tick", null, EventArgs.Empty);
+                    Assert(buddy.IsVisible, "Buddy did not return after fullscreen.");
+                    buddy.Top = floor;
+                    walkMax = area.Right - buddy.Width;
+                    // Start a rightward walk near the screen edge so the actual
+                    // controller turns around, then shows a full leftward cycle.
+                    buddy.Left = walkMax - 110;
+                    walkAnchor = walkMax - 300;
+                    previousLeft = buddy.Left;
+                    previousTop = buddy.Top;
+                    previousDirection = 1;
+                    Set(settings, "AutoWalk", true);
+                    Set(controller, "walking", true);
+                    Set(controller, "direction", 1);
+                    Set(controller, "walkDistance", 0.0);
+                    Set(controller, "walkEnd", (double)Property(controller, "Now") + 5.3);
+                    clock.Restart();
                     return;
                 }
                 if (scenario >= 3)
@@ -136,15 +197,18 @@ internal static class VisualRegression
                         clock.Restart();
                         return;
                     }
-                    object kind = Enum.Parse(assembly.GetType("Sob7iBuddy.ReminderKind"), scenario == 3 ? "Water" : scenario == 4 ? "Stretch" : "Custom");
+                    object kind = Enum.Parse(assembly.GetType("Sob7iBuddy.ReminderKind"), scenario == 4 ? "Stretch" : "Custom");
                     Set(controller, "manualPose", null);
-                    if (scenario < 5) Invoke(controller, "PreviewReminder", kind);
-                    else
-                    {
-                        Set(controller, "reaction", null);
-                        object definition = Create(assembly, "ReminderDefinition", "visual-custom", kind, "Time for my custom break!", 15, true);
-                        Invoke(Field(controller, "reminders"), "Preview", definition);
-                    }
+                    Set(controller, "reaction", null);
+                    var definition = Create(assembly, "ReminderDefinition", "visual-" + scenario, kind,
+                        scenario == 4 ? "Time for a movement break!" : "Time for my custom break!", 1, true);
+                    var definitionsNow = (System.Collections.IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(definition.GetType()));
+                    definitionsNow.Add(definition);
+                    var schedulerNow = Field(controller, "reminders");
+                    Invoke(schedulerNow, "Configure", definitionsNow);
+                    // Accelerate only the countdown; the regular production
+                    // controller presents this due reminder on its next tick.
+                    Invoke(schedulerNow, "Advance", 60.0, true, false);
                     return;
                 }
                 Assert(floor - buddy.Top >= 100, "Runner display too short for this visual case.");
@@ -245,15 +309,31 @@ internal static class VisualRegression
                             if (pixels[(y*w+x)*4+3] >= 40)
                             { count++; l = Math.Min(l,x); t = Math.Min(t,y); r = Math.Max(r,x); b = Math.Max(b,y); }
                     Assert(count > 1000, "Actual WPF sprite was blank.");
-                    int width = Math.Max(490, w+48), height = (int)Math.Ceiling(area.Height)+24;
+                    if (scenario == 6 && pose == "Walk")
+                    {
+                        int direction = (int)Field(controller, "direction");
+                        var scale = (ScaleTransform)Field(buddy, "scale");
+                        Assert(scale.ScaleX == direction, "Walking sprite faces away from travel.");
+                        Assert(Math.Abs(((TranslateTransform)Field(buddy, "shift")).Y) < 0.001, "Walk floats off taskbar.");
+                        Assert(Math.Abs(buddy.Top - floor) < 0.8, "Walk changed floor height.");
+                        Assert(buddy.Left >= area.Left && buddy.Left <= walkMax + 0.01, "Walk crossed screen edge.");
+                        if (direction == previousDirection)
+                            Assert((buddy.Left - previousLeft) * direction >= -0.01, "Movement reversed without turning.");
+                        (direction > 0 ? rightWalkFrames : leftWalkFrames).Add(Field(buddy, "displayedFrame"));
+                        footMin = Math.Min(footMin, b);
+                        footMax = Math.Max(footMax, b);
+                        previousLeft = buddy.Left;
+                        previousDirection = direction;
+                    }
+                    int width = scenario == 6 ? 650 : Math.Max(490, w+48), height = (int)Math.Ceiling(area.Height)+24;
                     var visual = new DrawingVisual();
                     using (DrawingContext dc = visual.RenderOpen())
                     {
                         dc.DrawRectangle(BrushOf(18,24,34), null, new Rect(0,0,width,height));
                         dc.DrawRectangle(BrushOf(36,44,57), null, new Rect(0,area.Height,width,24));
                         dc.DrawLine(new Pen(BrushOf(92,115,140),1), new Point(0,area.Height), new Point(width,area.Height));
-                        dc.DrawImage(source, new Rect((width-w)/2.0, buddy.Top-area.Top, w, h));
-                        if (scenario >= 3)
+                        dc.DrawImage(source, new Rect(scenario == 6 ? buddy.Left-walkAnchor : (width-w)/2.0, buddy.Top-area.Top, w, h));
+                        if (scenario >= 3 && scenario < 6)
                         {
                             var popup = Field(controller, "reminderPopup") as Window;
                             if (popup != null && popup.IsVisible)
@@ -286,6 +366,16 @@ internal static class VisualRegression
                         Assert(Convert.ToString(Property(Field(controller, "gaming"), "State"), CultureInfo.InvariantCulture) == "Normal",
                             "Game session did not return to Normal.");
                         Console.WriteLine("Smart gaming: four snack frames, gaming, resumed gaming, normal idle, then sleep after simulated inactivity.");
+                        startCase();
+                        return;
+                    }
+                    if (scenario == 6)
+                    {
+                        Assert(rightWalkFrames.Count == 8 && leftWalkFrames.Count == 8,
+                            "Expected all eight frames each way: right=" + rightWalkFrames.Count + ", left=" + leftWalkFrames.Count);
+                        Assert(footMax-footMin <= 2, "Walking shoe baseline jitter: " + (footMax-footMin));
+                        Assert(buddy.Left < walkMax-100, "Did not visibly return leftward.");
+                        Console.WriteLine("Walk: all eight frames in both directions; fixed taskbar baseline; screen-edge turn.");
                         startCase();
                         return;
                     }

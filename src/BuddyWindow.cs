@@ -102,8 +102,8 @@ namespace Sob7iBuddy
                 displayedFrame = frame;
                 displayed = pose;
             }
-            bool walking = pose == Pose.WalkA || pose == Pose.WalkB;
-            bool flip = walking && ((pose == Pose.WalkA && direction > 0) || (pose == Pose.WalkB && direction < 0));
+            bool walking = pose == Pose.Walk;
+            bool flip = walking && direction < 0;
             double sx = flip ? -1 : 1, sy = 1, angle = 0, offset = 0;
             if (pose == Pose.Idle || pose == Pose.Sleep || pose == Pose.Gaming || pose == Pose.Snack)
                 sy = 1 + 0.018 * Math.Sin(phase * 2.5);
@@ -126,7 +126,6 @@ namespace Sob7iBuddy
                 sy = 1 + 0.025 * Math.Sin(phase * 1.7);
                 sx = ReminderAnimation.Frame(ReminderKind.Stretch, phase) == 1 && ((int)(phase / 3.6) % 2 == 1) ? -1 : 1;
             }
-            if (walking) offset = -3 * Math.Abs(Math.Sin(phase * 12));
             if (pose == Pose.Celebrate)
             {
                 offset = -Math.Min(11.0, spriteHeight * 0.065) * SpriteLibrary.CheerLift(phase);

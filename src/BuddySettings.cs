@@ -12,9 +12,7 @@ namespace Sob7iBuddy
         public int Height = 150;
         public bool AutoWalk = true;
         public bool Topmost = true;
-        public bool HideInFullscreen = true;
         public bool AutoUpdate = true;
-        public bool ThrowMomentum = true;
         public bool SmartGaming = true;
         public List<ReminderDefinition> Reminders = ReminderDefinition.Presets();
         public readonly HashSet<string> CustomGames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -47,9 +45,7 @@ namespace Sob7iBuddy
                             break;
                         case "AutoWalk": if (bool.TryParse(values[1], out flag)) result.AutoWalk = flag; break;
                         case "Topmost": if (bool.TryParse(values[1], out flag)) result.Topmost = flag; break;
-                        case "HideInFullscreen": if (bool.TryParse(values[1], out flag)) result.HideInFullscreen = flag; break;
                         case "AutoUpdate": if (bool.TryParse(values[1], out flag)) result.AutoUpdate = flag; break;
-                        case "ThrowMomentum": if (bool.TryParse(values[1], out flag)) result.ThrowMomentum = flag; break;
                         case "SmartGaming": if (bool.TryParse(values[1], out flag)) result.SmartGaming = flag; break;
                         case "RemindersV1": result.Reminders = ReminderDefinition.Deserialize(values[1]); break;
                         case "CustomGames":
@@ -74,8 +70,8 @@ namespace Sob7iBuddy
                 Directory.CreateDirectory(Path.GetDirectoryName(FilePath));
                 File.WriteAllLines(FilePath, new[] {
                     "Height=" + Height.ToString(CultureInfo.InvariantCulture),
-                    "AutoWalk=" + AutoWalk, "Topmost=" + Topmost, "HideInFullscreen=" + HideInFullscreen,
-                    "AutoUpdate=" + AutoUpdate, "ThrowMomentum=" + ThrowMomentum,
+                    "AutoWalk=" + AutoWalk, "Topmost=" + Topmost,
+                    "AutoUpdate=" + AutoUpdate,
                     "SmartGaming=" + SmartGaming, "CustomGames=" + string.Join(";", CustomGames),
                     "RemindersV1=" + ReminderDefinition.Serialize(Reminders)
                 });

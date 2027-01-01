@@ -7,13 +7,13 @@ using System.Windows.Media.Imaging;
 
 namespace Sob7iBuddy
 {
-    internal enum Pose { Idle, WalkA, WalkB, Sleep, Drag, Angry, Gaming, Celebrate, Fall, Land, Recover, Snack, Water, Stretch }
+    internal enum Pose { Idle, Walk, Sleep, Drag, Angry, Gaming, Celebrate, Fall, Land, Recover, Snack, Water, Stretch }
 
     internal sealed class SpriteLibrary
     {
         private readonly Dictionary<Pose, BitmapSource> sprites = new Dictionary<Pose, BitmapSource>();
         private readonly BitmapSource celebrateHigh;
-        private readonly BitmapSource[] airFrames;
+        private readonly BitmapSource[] airFrames, walkFrames;
         private readonly BitmapSource[] snackFrames;
         private readonly BitmapSource[] waterFrames, stretchFrames;
 
@@ -21,15 +21,17 @@ namespace Sob7iBuddy
         {
             sprites[Pose.Idle] = Trim(Load("Sob7iBuddy.Assets.idle.png"));
             BitmapSource sheet = Load("Sob7iBuddy.Assets.poses.png");
-            Pose[] order = { Pose.WalkA, Pose.WalkB, Pose.Sleep, Pose.Drag, Pose.Angry, Pose.Gaming };
-            for (int i = 0; i < order.Length; i++)
+            Pose[] order = { Pose.Sleep, Pose.Drag, Pose.Angry, Pose.Gaming };
+            for (int i = 2; i < 6; i++)
             {
                 int x0 = sheet.PixelWidth * (i % 3) / 3;
                 int x1 = sheet.PixelWidth * ((i % 3) + 1) / 3;
                 int y0 = sheet.PixelHeight * (i / 3) / 2;
                 int y1 = sheet.PixelHeight * ((i / 3) + 1) / 2;
-                sprites[order[i]] = Trim(new CroppedBitmap(sheet, new Int32Rect(x0, y0, x1 - x0, y1 - y0)));
+                sprites[order[i-2]] = Trim(new CroppedBitmap(sheet, new Int32Rect(x0, y0, x1 - x0, y1 - y0)));
             }
+            walkFrames = LoadWalkFrames();
+            sprites[Pose.Walk] = walkFrames[0];
             // Preserve a common crop and baseline for both cheer frames so the
             // mascot does not shrink or jump when the fists change position.
             BitmapSource cheerSheet = Load("Sob7iBuddy.Assets.celebrate.png");
@@ -84,12 +86,48 @@ namespace Sob7iBuddy
 
         public BitmapSource Frame(Pose pose, double phase)
         {
+            if (pose == Pose.Walk) return walkFrames[WalkAnimation.FrameIndex(phase)];
             if (pose == Pose.Celebrate && CheerLift(phase) >= 0.5) return celebrateHigh;
             if (pose == Pose.Fall) return airFrames[FallAnimation.FrameIndex(phase)];
             if (pose == Pose.Snack) return snackFrames[GamingSession.SnackFrame(phase)];
             if (pose == Pose.Water) return waterFrames[ReminderAnimation.Frame(ReminderKind.Water, phase)];
             if (pose == Pose.Stretch) return stretchFrames[ReminderAnimation.Frame(ReminderKind.Stretch, phase)];
             return sprites[pose];
+        }
+
+        private static BitmapSource[] LoadWalkFrames()
+        {
+            BitmapSource sheet = Load("Sob7iBuddy.Assets.walk.png");
+            int cellWidth = sheet.PixelWidth / 4, cellHeight = sheet.PixelHeight / 2;
+            var frames = new BitmapSource[WalkAnimation.FrameCount];
+            var bounds = new Int32Rect[frames.Length];
+            int left = cellWidth, right = 0, height = 0;
+            for (int i = 0; i < frames.Length; i++)
+            {
+                frames[i] = new CroppedBitmap(sheet, new Int32Rect(i % 4 * cellWidth,
+                    i / 4 * cellHeight, cellWidth, cellHeight));
+                bounds[i] = OpaqueBounds(frames[i]);
+                left = Math.Min(left, bounds[i].X);
+                right = Math.Max(right, bounds[i].X + bounds[i].Width);
+                height = Math.Max(height, bounds[i].Height);
+            }
+            // Retain the original horizontal registration (head/torso center),
+            // and align the lowest shoe across every frame. No per-frame resize,
+            // flip, or vertical translation to create artificial bobbing.
+            int width = right - left;
+            var result = new BitmapSource[frames.Length];
+            for (int i = 0; i < frames.Length; i++)
+            {
+                BitmapSource sprite = Crop(frames[i], new Int32Rect(left, bounds[i].Y, width, bounds[i].Height));
+                var drawing = new DrawingVisual();
+                using (DrawingContext dc = drawing.RenderOpen())
+                    dc.DrawImage(sprite, new Rect(0, height - sprite.PixelHeight, width, sprite.PixelHeight));
+                var canvas = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+                canvas.Render(drawing);
+                canvas.Freeze();
+                result[i] = canvas;
+            }
+            return result;
         }
 
         private static BitmapSource[] LoadAirFrames()

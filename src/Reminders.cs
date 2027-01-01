@@ -84,7 +84,6 @@ namespace Sob7iBuddy
 
         private readonly List<Entry> entries = new List<Entry>();
         private Entry current;
-        private ReminderDefinition preview;
         private double cooldown;
         public const double SnoozeSeconds = 5 * 60;
         public const double BetweenReminders = 12;
@@ -94,7 +93,7 @@ namespace Sob7iBuddy
             var previous = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
             foreach (var e in entries) previous[e.Definition.Id] = e;
             string currentId = current == null ? "" : current.Definition.Id;
-            entries.Clear(); current = null; preview = null;
+            entries.Clear(); current = null;
             foreach (var d in definitions)
             {
                 if (!d.IsValid || !d.Enabled) continue;
@@ -118,11 +117,6 @@ namespace Sob7iBuddy
             return null;
         }
 
-        public void Preview(ReminderDefinition definition)
-        {
-            if (definition != null && definition.IsValid) preview = definition;
-        }
-
         // Count active device time, but do not present while playing, asleep,
         // hidden, or dragging. Outstanding reminders stay queued until eligible.
         public ReminderDefinition Advance(double seconds, bool countActiveTime, bool canPresent)
@@ -135,7 +129,6 @@ namespace Sob7iBuddy
                     foreach (var e in entries) e.Remaining = Math.Max(0, e.Remaining - seconds);
             }
             if (!canPresent) return null;
-            if (preview != null) return preview;
             if (current != null) return current.Definition;
             if (cooldown > 0) return null;
             foreach (var e in entries)
@@ -149,7 +142,6 @@ namespace Sob7iBuddy
 
         public void Dismiss(bool snooze)
         {
-            if (preview != null) { preview = null; return; }
             if (current == null) return;
             current.Remaining = snooze ? SnoozeSeconds : current.Definition.Minutes * 60.0;
             current = null;

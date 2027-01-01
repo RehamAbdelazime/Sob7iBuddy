@@ -1,4 +1,4 @@
-# Sob7i Buddy — v0.5.1
+# Sob7i Buddy — v0.5.2
 
 A little animated Windows desktop companion for Sob7i El Geel. It stands on the taskbar, walks, sleeps, plays, cheers, reacts, and can be picked up and dropped. It lives in the system tray, not the taskbar or Alt+Tab.
 
@@ -14,10 +14,10 @@ Once the first signed release is published, download [**Sob7iBuddy.exe**](https:
 
 ## Controls
 - Drag with the left mouse button; release to fall, or flick and release to throw. Sob7i has a four-frame flail cycle with continuous rocking and gentle squash/stretch, a capped falling speed, and an expressive, longer grounded landing. Side throws retain momentum; a quick release at the top edge starts falling from rest instead of bouncing off the ceiling. Sob7i stays within the work area while held and crouches on first contact with the taskbar before recovering. The landing never bounces upward.
-- Toggle **Throw momentum** in the tray to return to gravity-only drops.
+- Walking uses eight grounded animation frames, synchronized with travel distance and direction.
 - Click once to cheer with both fists. Rapid clicks make the buddy angry.
 - Right-click the buddy or tray icon for controls. Double-click the tray icon to show/hide.
-- Resize, pause, enable/disable walking or always-on-top, hide in fullscreen, pick a mood, reset position or exit.
+- Resize, pause, enable/disable walking or always-on-top, pick a mood, reset position or exit.
 
 ## Smart Gaming Mode
 
@@ -25,12 +25,12 @@ Enabled by default. The buddy recognizes known game executables and common game-
 
 - Toggle **Smart Gaming Mode** in the tray. Use **Add game executable...** to register unsupported games, and **Remove custom game** to remove registrations. Only executable names are stored in portable settings.
 - **Mood / action > Snack break** lets you try it manually. Choose **Automatic** to restore detection and ordinary behavior.
-- **Hide in fullscreen on this monitor** remains enabled by default. The mode is still tracked while hidden; turn it off to keep the buddy visible over compatible borderless/windowed games. Fullscreen on another monitor does not hide the buddy.
+- Sob7i automatically hides during fullscreen apps on its own monitor and returns afterward; game mode remains tracked while hidden. Fullscreen on another monitor does not hide the buddy.
 - Game recognition is heuristic and starts when a recognized game gets foreground focus; it does not claim to identify every game or to overlay exclusive fullscreen applications.
 
 ## Smart reminders
 
-Open **Smart reminders > Configure reminders...** in the tray. Enable the water or stretch presets, or add up to 12 custom reminders (message and interval in minutes). Presets start disabled; editing a valid interval automatically turns that reminder on. Uncheck **On** to disable it. Open **Smart reminders > Reminder status** to see the remaining time or why an alert is waiting. Manual moods and paused animation do not suppress reminder cards. The app counts active PC time, queues due reminders during games until a break, and hides reminders while you are away or the buddy is hidden. The water and stretch reminders have unique animated poses. Click **Done** to start the next interval or **Snooze 5 min** to postpone by five minutes of active use. Only one reminder appears at a time. The tray also offers previews without enabling the recurring reminders.
+Open **Smart reminders...** in the tray. Enable the water or stretch presets, or add up to 12 custom reminders (message and interval in minutes). Presets start disabled; editing a valid interval automatically turns that reminder on. Uncheck **On** to disable it. Manual moods and paused animation do not suppress reminder cards. The app counts active PC time, queues due reminders during games until a break, and hides reminders while you are away or the buddy is hidden. The water and stretch reminders have unique animated poses. Click **Done** to start the next interval or **Snooze 5 min** to postpone by five minutes of active use. Only one reminder appears at a time.
 
 Reminder preferences are stored locally beside the EXE. Countdown progress starts fresh at app launch; no accounts, background service or network are required for reminders.
 
@@ -44,7 +44,7 @@ Run `Test-Physics.cmd` and `Test-Updates.cmd` from Command Prompt. Physics tests
 1. Make this repository Public so end users can download without credentials.
 2. On your own Windows PC, run **Create-Signing-Key.cmd** once. It generates an RSA private key outside the repo at `%USERPROFILE%\.sob7i-buddy-signing\private-key.xml`. Back this up securely. Do not commit it, send it in chat, or regenerate it for an established channel.
 3. In the repository's **Settings > Secrets and variables > Actions**, create the secret **SOB7I_SIGNING_KEY_XML** or edit the existing secret. Run **Copy-Signing-Key.cmd** to copy a validated single-line Base64 representation of the original key to the clipboard, then paste it into the secret. Raw XML is also accepted, but Base64 is recommended to avoid copy/paste damage. Clear the clipboard afterwards. Never put it in a source file. Enable GitHub Actions if required.
-4. Open **Actions > Signed Windows release > Run workflow**, select main, and run it. Alternatively push a new tag matching `src/AssemblyInfo.cs` (currently `v0.5.1`), or deliberately publish a new version by adding `Release-Notes/v<version>.md` on main after bumping the assembly version. Ordinary main commits do not publish releases. The release notes file is used as the GitHub release description. The workflow builds on Windows, runs tests, embeds the public key and signs a version/hash/size manifest, then publishes only the EXE in Releases and separately publishes an atomic signed manifest to the update-feed branch. GitHub automatically adds its own source-code archive links; users ignore those. Subsequent runs with a new assembly version publish updates in the same way. Bump the AssemblyInfo and app manifest versions before each tag, with a zero fourth segment.
+4. Open **Actions > Signed Windows release > Run workflow**, select main, and run it. Alternatively push a new tag matching `src/AssemblyInfo.cs` (currently `v0.5.2`), or deliberately publish a new version by adding `Release-Notes/v<version>.md` on main after bumping the assembly version. Ordinary main commits do not publish releases. The release notes file is used as the GitHub release description. The workflow builds on Windows, runs tests, embeds the public key and signs a version/hash/size manifest, then publishes only the EXE in Releases and separately publishes an atomic signed manifest to the update-feed branch. GitHub automatically adds its own source-code archive links; users ignore those. Subsequent runs with a new assembly version publish updates in the same way. Bump the AssemblyInfo and app manifest versions before each tag, with a zero fourth segment.
 
 For an offline maintainer build, run `Release-Tools/Build-SignedRelease.ps1` on Windows with the same private key. It creates the EXE and an updater metadata envelope in `dist\v<version>`. Publish the EXE to a matching release and update the feed with latest.txt; use the workflow to do both automatically.
 
