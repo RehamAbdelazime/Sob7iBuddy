@@ -30,7 +30,7 @@ echo Building Sob7i Buddy...
  /resource:"Assets\celebrate.png",Sob7iBuddy.Assets.celebrate.png ^
  /resource:"Assets\sob7i.ico",Sob7iBuddy.Assets.sob7i.ico ^
  /resource:"Assets\update-config.txt",Sob7iBuddy.Assets.update-config.txt ^
- "src\Program.cs" "src\AssemblyInfo.cs" "src\Native.cs" "src\BuddySettings.cs" "src\SpriteLibrary.cs" "src\WalkAnimation.cs" "src\BuddyWindow.cs" "src\BuddyController.cs" "src\DropPhysics.cs" "src\GamingMode.cs" "src\Reminders.cs" "src\ReminderSettingsDialog.cs" "src\ReminderPopup.cs" "src\PortablePaths.cs" "src\UpdateManifest.cs" "src\UpdateService.cs"
+ "src\Program.cs" "src\AssemblyInfo.cs" "src\Native.cs" "src\BuddySettings.cs" "src\SpriteLibrary.cs" "src\WalkAnimation.cs" "src\BuddyWindow.cs" "src\BuddyController.cs" "src\DropPhysics.cs" "src\GamingMode.cs" "src\Reminders.cs" "src\ReminderSettingsDialog.cs" "src\ReminderPopup.cs" "src\PortablePaths.cs" "src\StartupRegistration.cs" "src\UpdateManifest.cs" "src\UpdateService.cs"
 if errorlevel 1 goto :failed
 echo Build complete: Sob7iBuddy.exe
 popd

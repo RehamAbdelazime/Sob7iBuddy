@@ -15,7 +15,8 @@ namespace Sob7iBuddy
         private readonly BuddySettings settings;
         private readonly BuddyWindow buddy;
         private readonly UpdateService updater;
-        private readonly Forms.ToolStripMenuItem autoUpdateItem, checkUpdateItem, installUpdateItem;
+        private readonly Forms.ToolStripMenuItem autoUpdateItem, checkUpdateItem, installUpdateItem, startupItem;
+        private StartupRegistration startupRegistration = StartupRegistration.ForCurrentExecutable();
         private bool updateRunning, updateReady;
         private double nextUpdateCheck = 3;
         private readonly Forms.NotifyIcon tray;
@@ -126,6 +127,8 @@ namespace Sob7iBuddy
             menu.Items.Add(mode);
             Item("Reset position", delegate { drop.Cancel(); hidden = false; walking = false; buddy.ResetPosition(); ScheduleWalk(); UpdateVisibility(); });
             menu.Items.Add(new Forms.ToolStripSeparator());
+            startupItem = Item("Start with Windows", ToggleWindowsStartup);
+            RefreshStartupItem();
             autoUpdateItem = Item("Automatic updates", delegate
             {
                 settings.AutoUpdate = !settings.AutoUpdate;
@@ -224,6 +227,39 @@ namespace Sob7iBuddy
             removeGamesMenu.Enabled = names.Count > 0;
         }
 
+        private void RefreshStartupItem()
+        {
+            try
+            {
+                StartupStatus status = startupRegistration.Status;
+                startupItem.Checked = status == StartupStatus.CurrentCopy;
+                startupItem.Enabled = true;
+                startupItem.ToolTipText = status == StartupStatus.OtherCopy
+                    ? "Another copy is registered. Click to start this copy with Windows."
+                    : "Launch Sob7i Buddy when you sign in to this Windows account.";
+            }
+            catch (Exception)
+            {
+                // A restrictive Windows account must not prevent the portable app
+                // from running. Disable just this option if the key cannot be read.
+                startupItem.Checked = false;
+                startupItem.Enabled = false;
+                startupItem.ToolTipText = "Windows startup settings are unavailable.";
+            }
+        }
+
+        private void ToggleWindowsStartup()
+        {
+            try
+            {
+                startupRegistration.SetEnabled(startupRegistration.Status != StartupStatus.CurrentCopy);
+            }
+            catch (Exception ex)
+            {
+                Notify("Windows startup", "Could not change the startup setting. " + ex.Message);
+            }
+        }
+
         private void RefreshMenu()
         {
             visibilityItem.Text = hidden ? "Show Sob7i" : "Hide Sob7i";
@@ -233,6 +269,7 @@ namespace Sob7iBuddy
             smartGamingItem.Checked = settings.SmartGaming;
             RefreshCustomGames();
             topItem.Checked = settings.Topmost;
+            RefreshStartupItem();
             autoUpdateItem.Checked = settings.AutoUpdate;
             checkUpdateItem.Enabled = !updateRunning;
             checkUpdateItem.Text = updateRunning ? "Checking for updates..." : "Check for updates";

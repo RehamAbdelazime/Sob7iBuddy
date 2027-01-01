@@ -15,6 +15,7 @@ namespace Sob7iBuddy
                 UpdateService.RunHelper(args);
                 return 0;
             }
+            bool fromWindowsStartup = args.Length > 0 && args[0] == StartupRegistration.Argument;
             bool smoke = args.Length > 0 && (args[0] == "--portable-smoke-test" || args[0] == "--signed-smoke-test");
             bool signedSmoke = smoke && args[0] == "--signed-smoke-test";
             string step = "single-instance initialization";
@@ -25,7 +26,7 @@ namespace Sob7iBuddy
                 {
                     if (!first)
                     {
-                        if (!smoke)
+                        if (!smoke && !fromWindowsStartup)
                             MessageBox.Show("Sob7i Buddy is already running. Check the system tray.",
                                 "Sob7i Buddy", MessageBoxButton.OK, MessageBoxImage.Information);
                         return smoke ? 1 : 0;

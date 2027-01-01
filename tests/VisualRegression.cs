@@ -10,6 +10,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Microsoft.Win32;
 using Forms = System.Windows.Forms;
 
 // Runs the already-built executable's real WPF types and controller on
@@ -52,6 +53,36 @@ internal static class VisualRegression
         for (int i = 0; p != IntPtr.Zero && i < 256; i++, p = GetWindow(p, 3))
             if (p == upper) return true;
         return false;
+    }
+
+    private static void TestStartupMenu(Assembly assembly, object controller, string exe)
+    {
+        string testKey = @"Software\Sob7iBuddyStartupMenuTest-" + Guid.NewGuid().ToString("N");
+        object original = Field(controller, "startupRegistration");
+        try
+        {
+            object registration = Create(assembly, "StartupRegistration", exe, testKey);
+            Set(controller, "startupRegistration", registration);
+            var item = (Forms.ToolStripMenuItem)Field(controller, "startupItem");
+            Invoke(controller, "RefreshMenu");
+            Assert(item.Text == "Start with Windows" && item.Enabled && !item.Checked, "Startup option must start unchecked.");
+            item.PerformClick();
+            Assert(item.Checked, "Startup menu did not enable.");
+            using (RegistryKey key = Registry.CurrentUser.OpenSubKey(testKey))
+                Assert((string)key.GetValue("Sob7iBuddy") == "\"" + exe + "\" --windows-startup",
+                    "Startup menu did not store correct command.");
+            item.PerformClick();
+            Assert(!item.Checked, "Startup menu did not disable.");
+            using (RegistryKey key = Registry.CurrentUser.OpenSubKey(testKey))
+                Assert(key.GetValue("Sob7iBuddy") == null, "Startup menu left a registration behind.");
+            Console.WriteLine("Startup tray option: actual WinForms clicks enabled and disabled isolated Windows registry registration.");
+        }
+        finally
+        {
+            Set(controller, "startupRegistration", original);
+            Registry.CurrentUser.DeleteSubKeyTree(testKey, false);
+            Invoke(controller, "RefreshMenu");
+        }
     }
 
     private static void TestGameOverlay(Assembly assembly, object controller, object settings, Window buddy)
@@ -482,7 +513,7 @@ internal static class VisualRegression
             };
             app.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(delegate
             {
-                try { TestGameOverlay(assembly, controller, settings, buddy); startCase(); capture.Start(); }
+                try { TestStartupMenu(assembly, controller, exe); TestGameOverlay(assembly, controller, settings, buddy); startCase(); capture.Start(); }
                 catch (Exception ex) { result = 1; Console.Error.WriteLine(ex); app.Shutdown(); }
             }));
             app.Run();

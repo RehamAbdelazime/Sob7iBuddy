@@ -19,6 +19,9 @@ jobs:
       - name: Test Smart Reminders scheduling and preferences
         shell: cmd
         run: Test-Reminders.cmd
+      - name: Test opt-in Windows startup registration
+        shell: cmd
+        run: Test-Startup.cmd
       - name: Test update signature validation
         shell: cmd
         run: Test-Updates.cmd
